@@ -11,7 +11,7 @@ function dl(name, arr, label){ return `<label>${label}</label><input list="dl-${
 async function init(){
   try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
   if(!me.configured){ $('#app').innerHTML=`<div class="card"><h2>로그인이 아직 설정되지 않았습니다</h2><p>관리자가 Google OAuth 클라이언트 ID/SECRET과 BASE_URL을 설정해야 합니다. .env를 확인하세요.</p></div>`; return; }
-  if(!me.loggedIn){ $('#app').innerHTML=`<div class="card"><h2>SJ테크 ERP - 직원용</h2><p>회사 메일(@${esc(me.allowedDomain)}) 계정으로 로그인해야 사용할 수 있습니다. Gmail 개인 계정은 사용할 수 없습니다.</p><a href="/auth/google"><button class="primary">회사 메일로 로그인</button></a></div>`; return; }
+  if(!me.loggedIn){ $('#app').innerHTML=`<div class="card"><h2>SJ테크 ERP - 직원용</h2><p>Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p><a href="/auth/google"><button class="primary">Google 계정으로 로그인</button></a></div>`; return; }
   try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }
   render();
 }

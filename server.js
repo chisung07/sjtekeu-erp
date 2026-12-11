@@ -1,6 +1,7 @@
 /* SJ테크 직원용 ERP - 외부 호스팅용 서버
  * 저장소: Google Sheets "작업일보" (SHEET_ID). 원본 "26작업일보"는 절대 사용하지 않음.
- * 로그인: Google OAuth. 회사 메일 도메인(ALLOWED_EMAIL_DOMAIN, 기본 sjthn.com)만 허용, gmail.com 등 개인 계정은 거부.
+ * 로그인: Google OAuth. 허용 도메인(ALLOWED_EMAIL_DOMAIN, 기본 gmail.com)에 속한 Google 계정으로 로그인.
+ * 회사 메일(@sjthn.com)은 Hiworks 메일이라 Google 계정이 아니므로 Google OAuth 로그인이 되지 않아, Gmail 계정으로 로그인한다.
  * 동작하지 않는 경우: GOOGLE_CLIENT_ID/SECRET, SHEET_ID가 없으면 /api/* 는 503 + configured:false를 반환하고,
  * 프론트에 그 사실을 그대로 표시한다. 가짜 저장(성공인 척 표시)은 하지 않는다.
  */
@@ -19,7 +20,8 @@ const SHEET_ID = process.env.SHEET_ID || '1gK7jhNtdEf-o-uX4rYlfSEMD5cBu9zd3K37hQ
 const ORIGINAL_SHEET_ID = '1UvXNO14z3Cq4NwoIsqwq6O0-jVks2Fk6StRp8dhaqcU'; // 원본 - 절대 사용 금지
 const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
-const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'sjthn.com').toLowerCase();
+const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'gmail.com').toLowerCase();
+const ALLOWED_DOMAINS = ALLOWED_DOMAIN.split(',').map(d => d.trim()).filter(Boolean);
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const BASE_URL = (process.env.BASE_URL || '').replace(/\/$/, ''); // 예: https://erp.sjthn.com
 const PORT = process.env.PORT || 3000;
@@ -45,7 +47,7 @@ function getSession(req) {
 }
 function requireAuth(req, res, next) {
   const s = getSession(req);
-  if (!s) return res.status(401).json({ ok: false, error: '회사 메일로 로그인해야 사용할 수 있습니다.' });
+  if (!s) return res.status(401).json({ ok: false, error: 'Google 계정으로 로그인해야 사용할 수 있습니다.' });
   req.session = s; next();
 }
 function oauthClient() {
@@ -61,7 +63,8 @@ app.get('/auth/google', (req, res) => {
   const url = oauthClient().generateAuthUrl({
     access_type: 'offline', prompt: 'select_account', state,
     scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/spreadsheets'],
-    hd: ALLOWED_DOMAIN, // Google Workspace 도메인 힌트 (도메인 계정이 아니면 Google이 거절할 수 있음)
+    // hd는 Google Workspace 도메인일 때만 힌트로 쓴다. gmail.com에는 hd를 넣지 않는다.
+    ...(ALLOWED_DOMAINS.length === 1 && ALLOWED_DOMAINS[0] !== 'gmail.com' ? { hd: ALLOWED_DOMAINS[0] } : {}),
   });
   res.redirect(url);
 });
@@ -75,9 +78,9 @@ app.get('/auth/google/callback', async (req, res) => {
     const p = ticket.getPayload();
     const email = (p.email || '').toLowerCase();
     const domain = email.split('@')[1] || '';
-    // 회사 메일 도메인만 허용. gmail.com 등 개인 계정은 명시적으로 거부.
-    if (!p.email_verified || domain !== ALLOWED_DOMAIN) {
-      return res.status(403).send(`허용되지 않은 계정입니다 (${email}). 회사 메일(@${ALLOWED_DOMAIN}) 계정으로 로그인해야 합니다. Gmail 개인 계정은 사용할 수 없습니다.`);
+    // 허용된 도메인의 Google 계정만 허용 (기본 gmail.com).
+    if (!p.email_verified || !ALLOWED_DOMAINS.includes(domain)) {
+      return res.status(403).send(`허용되지 않은 계정입니다 (${email}). Google 계정(@${ALLOWED_DOMAINS.join(', @')})으로 로그인해야 합니다.`);
     }
     const sid = crypto.randomBytes(24).toString('hex');
     sessions.set(sid, { email, name: p.name || email, accessToken: tokens.access_token, refreshToken: tokens.refresh_token || null, expiresAt: tokens.expiry_date || null });
