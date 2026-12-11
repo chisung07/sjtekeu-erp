@@ -1,0 +1,134 @@
+/* SJ테크 ERP 직원용 - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
+   Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다. */
+const $=s=>document.querySelector(s);
+let me=null, lists={}, state={page:'dashboard', machine:'2', tab:'prod'};
+const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
+async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt}); const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
+function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function today(){ return new Date().toISOString().slice(0,10); }
+function dl(name, arr, label){ return `<label>${label}</label><input list="dl-${name}" name="${name}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
+
+async function init(){
+  try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
+  if(!me.configured){ $('#app').innerHTML=`<div class="card"><h2>로그인이 아직 설정되지 않았습니다</h2><p>관리자가 Google OAuth 클라이언트 ID/SECRET과 BASE_URL을 설정해야 합니다. .env를 확인하세요.</p></div>`; return; }
+  if(!me.loggedIn){ $('#app').innerHTML=`<div class="card"><h2>SJ테크 ERP - 직원용</h2><p>회사 메일(@${esc(me.allowedDomain)}) 계정으로 로그인해야 사용할 수 있습니다. Gmail 개인 계정은 사용할 수 없습니다.</p><a href="/auth/google"><button class="primary">회사 메일로 로그인</button></a></div>`; return; }
+  try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }
+  render();
+}
+function menu(){
+  const items=[['dashboard','현황판'],['2','2호기'],['5','5호기'],['3','3호기'],['in','입고'],['out','출고'],['inv','재고'],['master','기준정보'],['monthly','월별 통계']];
+  return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div>${esc(me.name||me.email)}</div><div style="color:#98a2b3;font-size:13px;margin-bottom:12px">${esc(me.email)}</div>
+  ${items.map(([k,v])=>`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${v}</button>`).join('')}
+  <a href="/auth/logout"><button>로그아웃</button></a></aside>`;
+}
+function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
+window.go=go;
+async function render(){
+  const app=$('#app'); app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;
+  const main=$('#main');
+  try{
+    if(state.page==='dashboard'){ main.innerHTML=await dashboard(); }
+    else if(['2','5','3'].includes(state.page)){ main.innerHTML=await machinePage(); }
+    else if(state.page==='in'||state.page==='out'){ main.innerHTML=await movementsPage(state.page); }
+    else if(state.page==='inv'){ main.innerHTML=await inventoryPage(); }
+    else if(state.page==='master'){ main.innerHTML=masterPage(); }
+    else if(state.page==='monthly'){ main.innerHTML=await monthlyPage(); }
+  }catch(e){ main.innerHTML=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
+}
+async function dashboard(){
+  const [p2,p5,p3,inv]=await Promise.all([api('/api/production?machine=2'),api('/api/production?machine=5'),api('/api/production?machine=3'),api('/api/inventory')]);
+  const neg=inv.items.filter(x=>x.negative);
+  const recent=[...p2.rows.slice(0,5),...p5.rows.slice(0,5),...p3.rows.slice(0,5)];
+  return `<h2>현황판</h2>
+  ${neg.length?`<div class="warn">음수 재고 ${neg.length}건: ${neg.map(x=>esc(x.category+' '+x.spec+' ('+x.stock+')')).join(', ')} — 실물 확인이 필요합니다.</div>`:''}
+  <div class="card"><p>작업일보: 2호기 ${p2.rows.length}건 · 5호기 ${p5.rows.length}건 · 3호기 ${p3.rows.length}건 (최신순) · 재고 ${inv.items.length}개 규격</p>
+  <p>새 기록은 맨 위에 오고, 생산량은 목록에서 따로 입력합니다. Lot No. 자동기입은 없습니다.</p></div>
+  <div class="card"><h3>최근 작업일보</h3><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>생산량</th></tr>
+  ${recent.map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['생산량'])}</td></tr>`).join('')}</table></div>`;
+}
+async function machinePage(){
+  const m=state.machine, name=M[m].name;
+  if(state.tab==='work') return workPage(m);
+  const d=await api(`/api/production?machine=${m}`);
+  const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
+  return `<h2>${name}</h2><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div>
+  <button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>
+  <div class="card"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (따로 입력)</th><th>비고</th></tr>
+  ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${esc(r['비고'])}${m==='5'?' · 생산Lot: '+esc(r['생산Lot']||''):''}</td></tr>`).join('')}</table>
+  <p>최근 100건만 표시합니다. 전체는 시트에서 확인하세요.</p></div>`;
+}
+window.setTab=t=>{ state.tab=t; render(); };
+async function workPage(m){
+  const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
+  return `<h2>${name}</h2><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>
+  <button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>
+  <div class="card"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고</th></tr>
+  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
+}
+async function movementsPage(type){
+  const d=await api(`/api/movements?type=${type}`);
+  const label=type==='in'?'입고':'출고';
+  return `<h2>${label}</h2><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>
+  <div class="card"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr>
+  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
+}
+async function inventoryPage(){
+  const d=await api('/api/inventory');
+  return `<h2>재고</h2>${d.negativeCount?`<div class="warn">음수 재고 ${d.negativeCount}건 — 실물 확인이 필요합니다.</div>`:''}
+  <div class="card"><table><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr>
+  ${d.items.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td class="${x.negative?'neg':''}">${x.stock}</td></tr>`).join('')}</table></div>`;
+}
+function masterPage(){
+  const sec=(t,k)=>`<div class="card"><h3>${t}</h3><p>${(lists[k]||[]).map(esc).join(', ')||'—'}</p></div>`;
+  return `<h2>기준정보</h2><p>입력목록 탭에서 읽어온 목록입니다. 시트 입력목록에서 직접 추가·삭제하면 팝업에도 반영됩니다.</p>
+  ${sec('거래처','거래처')}${sec('품목','품목')}${sec('제품 규격','제품규격')}
+  ${sec('알루미늄 거래처 (알루미늄2 공용)','알루미늄거래처')}${sec('유리섬유 거래처','유리섬유거래처')}${sec('필름 거래처','필름거래처')}${sec('필름2 거래처 (3호기만)','필름2거래처')}
+  ${sec('알루미늄 규격','알루미늄규격')}${sec('유리섬유 규격','유리섬유규격')}${sec('필름 규격','필름규격')}${sec('필름2 규격','필름2규격')}`;
+}
+async function monthlyPage(){
+  const all=[]; for(const m of ['2','5','3']){ const d=await api(`/api/production?machine=${m}`); d.rows.forEach(r=>all.push({m, date:r['날짜'], qty:Number(r['생산량'])||0})); }
+  const by={}; all.forEach(r=>{ const k=(r.date||'').slice(0,7); if(!k) return; by[k]=by[k]||{count:0,qty:0}; by[k].count++; by[k].qty+=r.qty; });
+  return `<h2>월별 통계</h2><div class="card"><table><tr><th>월</th><th>건수</th><th>생산량 합계(M)</th></tr>
+  ${Object.keys(by).sort().reverse().map(k=>`<tr><td>${k}</td><td>${by[k].count}</td><td>${by[k].qty}</td></tr>`).join('')}</table></div>`;
+}
+// ---- 폼 ----
+function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="box">${html}</div></div>`; }
+function closeModal(){ $('#modal').innerHTML=''; }
+window.closeModal=closeModal;
+function formData(form){ const o={}; new FormData(form).forEach((v,k)=>o[k]=String(v).trim()); return o; }
+window.openProdForm=m=>{
+  const L=lists, film2 = m==='3';
+  openModal(`<h3>${M[m].name} 작업일보 입력</h3><form id="f" onsubmit="return submitProd(event,'${m}')">
+  <label>날짜</label><input type="date" name="날짜" value="${today()}" required>
+  ${dl('거래처', L['거래처']||[], '거래처')}${dl('품목', L['품목']||[], '품목')}${dl('규격', L['제품규격']||[], '제품 규격')}
+  ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처')}<label>알루미늄 Lot</label><input name="알루미늄Lot">
+  ${dl('유리섬유거래처', L['유리섬유거래처']||[], '유리섬유 거래처')}<label>유리섬유 Lot</label><input name="유리섬유Lot">
+  ${dl('필름거래처', L['필름거래처']||[], '필름 거래처')}<label>필름 Lot</label><input name="필름Lot">
+  ${film2?`${dl('필름2거래처', L['필름2거래처']||[], '필름2 거래처')}<label>필름2 Lot</label><input name="필름2Lot">${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄2 거래처')}<label>알루미늄2 Lot</label><input name="알루미늄2Lot">`:''}
+  ${m==='5'?'<label>생산 Lot (5호기만)</label><input name="생산Lot">':''}
+  ${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격')}${dl('유리섬유규격', L['유리섬유규격']||[], '유리섬유 규격')}${dl('필름규격', L['필름규격']||[], '필름 규격')}
+  ${film2?`${dl('필름2규격', L['필름2규격']||[], '필름2 규격')}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄2 규격')}`:''}
+  <label>비고</label><input name="비고">
+  <p style="color:#667085">생산량은 이 팝업에서 입력하지 않습니다. 저장 후 목록에서 따로 입력하세요.</p>
+  <button class="primary" type="submit">저장 (맨 위에 추가)</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.submitProd=async(e,m)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); alert('생산량을 저장했습니다.'); }catch(err){ alert(err.message); } };
+window.openWorkForm=(m, pre={})=>{
+  openModal(`<h3>${M[m].name} 작업데이터 입력</h3><form onsubmit="return submitWork(event,'${m}')">
+  <label>날짜</label><input type="date" name="날짜" value="${pre['날짜']||today()}" required>
+  ${dl('거래처', lists['거래처']||[], '거래처')}${dl('품목', lists['품목']||[], '품목')}${dl('규격', lists['제품규격']||[], '제품 규격')}
+  ${M[m].work.map(f=>`<label>${f}</label><input name="${f}">`).join('')}
+  <label>비고</label><input name="비고"><button class="primary" type="submit">저장 (맨 위에 추가)</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.submitWork=async(e,m)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.openMoveForm=t=>{
+  const label=t==='in'?'입고':'출고';
+  openModal(`<h3>${label} 입력</h3><form onsubmit="return submitMove(event,'${t}')">
+  <label>날짜</label><input type="date" name="날짜" value="${today()}" required>
+  ${dl('거래처', lists['거래처']||[], '거래처')}${dl('품목', lists['품목']||[], '품목')}${dl('규격', lists['제품규격']||[], '규격')}
+  <label>수량(M)</label><input type="number" name="수량" required><label>비고</label><input name="비고">
+  <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.submitMove=async(e,t)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)}; try{ await api('/api/movements',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+init();

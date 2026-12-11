@@ -1,0 +1,13 @@
+# Netlify: 이 패키지는 Express 서버가 필요하므로, Netlify Functions로 감싸야 한다.
+# netlify/functions/api.js 가 server.js를 불러온다. 정적 파일은 public/ 에서 제공한다.
+[build]
+  functions = "netlify/functions"
+  publish = "public"
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api"
+  status = 200
+[[redirects]]
+  from = "/auth/*"
+  to = "/.netlify/functions/api"
+  status = 200

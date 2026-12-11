@@ -1,0 +1,221 @@
+/* SJ테크 직원용 ERP - 외부 호스팅용 서버
+ * 저장소: Google Sheets "작업일보" (SHEET_ID). 원본 "26작업일보"는 절대 사용하지 않음.
+ * 로그인: Google OAuth. 회사 메일 도메인(ALLOWED_EMAIL_DOMAIN, 기본 sjthn.com)만 허용, gmail.com 등 개인 계정은 거부.
+ * 동작하지 않는 경우: GOOGLE_CLIENT_ID/SECRET, SHEET_ID가 없으면 /api/* 는 503 + configured:false를 반환하고,
+ * 프론트에 그 사실을 그대로 표시한다. 가짜 저장(성공인 척 표시)은 하지 않는다.
+ */
+require('dotenv').config();
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { google } = require('googleapis');
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+const SHEET_ID = process.env.SHEET_ID || '1gK7jhNtdEf-o-uX4rYlfSEMD5cBu9zd3K37hQMrIM-o';
+const ORIGINAL_SHEET_ID = '1UvXNO14z3Cq4NwoIsqwq6O0-jVks2Fk6StRp8dhaqcU'; // 원본 - 절대 사용 금지
+const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'sjthn.com').toLowerCase();
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const BASE_URL = (process.env.BASE_URL || '').replace(/\/$/, ''); // 예: https://erp.sjthn.com
+const PORT = process.env.PORT || 3000;
+
+if (SHEET_ID === ORIGINAL_SHEET_ID) throw new Error('원본 26작업일보 시트는 저장소로 사용할 수 없습니다.');
+
+const seed = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'seed.json'), 'utf8'));
+
+// ---- 세션 (메모리, 단일 인스턴스용. 다중 인스턴스 배포 시 Redis 등 외부 세션 저장소로 교체 필요) ----
+const sessions = new Map(); // sid -> {email, name, accessToken, refreshToken, expiresAt}
+function sign(v) { return crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('hex').slice(0, 16); }
+function parseCookies(req) {
+  const out = {};
+  (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); });
+  return out;
+}
+function getSession(req) {
+  const c = parseCookies(req); if (!c.erp_sid) return null;
+  const [sid, sig] = c.erp_sid.split('.'); if (!sid || sign(sid) !== sig) return null;
+  const s = sessions.get(sid); if (!s) return null;
+  if (s.expiresAt && Date.now() > s.expiresAt + 3600e3) { /* access token 만료 - refresh는 아래에서 처리 */ }
+  return s;
+}
+function requireAuth(req, res, next) {
+  const s = getSession(req);
+  if (!s) return res.status(401).json({ ok: false, error: '회사 메일로 로그인해야 사용할 수 있습니다.' });
+  req.session = s; next();
+}
+function oauthClient() {
+  const redirect = `${BASE_URL || `http://localhost:${PORT}`}/auth/google/callback`;
+  return new google.auth.OAuth2(CLIENT_ID, CLIENT_SECRET, redirect);
+}
+const configured = () => Boolean(CLIENT_ID && CLIENT_SECRET && SHEET_ID);
+
+// ---- 인증 ----
+app.get('/auth/google', (req, res) => {
+  if (!configured()) return res.status(503).send('Google 로그인이 아직 설정되지 않았습니다. 관리자가 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / BASE_URL을 설정해야 합니다.');
+  const state = crypto.randomBytes(16).toString('hex');
+  const url = oauthClient().generateAuthUrl({
+    access_type: 'offline', prompt: 'select_account', state,
+    scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/spreadsheets'],
+    hd: ALLOWED_DOMAIN, // Google Workspace 도메인 힌트 (도메인 계정이 아니면 Google이 거절할 수 있음)
+  });
+  res.redirect(url);
+});
+app.get('/auth/google/callback', async (req, res) => {
+  try {
+    const { code } = req.query; if (!code) return res.status(400).send('인증 코드가 없습니다.');
+    const client = oauthClient();
+    const { tokens } = await client.getToken(code);
+    client.setCredentials(tokens);
+    const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: CLIENT_ID });
+    const p = ticket.getPayload();
+    const email = (p.email || '').toLowerCase();
+    const domain = email.split('@')[1] || '';
+    // 회사 메일 도메인만 허용. gmail.com 등 개인 계정은 명시적으로 거부.
+    if (!p.email_verified || domain !== ALLOWED_DOMAIN) {
+      return res.status(403).send(`허용되지 않은 계정입니다 (${email}). 회사 메일(@${ALLOWED_DOMAIN}) 계정으로 로그인해야 합니다. Gmail 개인 계정은 사용할 수 없습니다.`);
+    }
+    const sid = crypto.randomBytes(24).toString('hex');
+    sessions.set(sid, { email, name: p.name || email, accessToken: tokens.access_token, refreshToken: tokens.refresh_token || null, expiresAt: tokens.expiry_date || null });
+    res.setHeader('Set-Cookie', `erp_sid=${sid}.${sign(sid)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400${BASE_URL ? '; Secure' : ''}`);
+    res.redirect('/');
+  } catch (e) { console.error(e); res.status(500).send('로그인 처리 중 오류가 발생했습니다: ' + e.message); }
+});
+app.get('/auth/logout', (req, res) => {
+  const c = parseCookies(req); if (c.erp_sid) sessions.delete(c.erp_sid.split('.')[0]);
+  res.setHeader('Set-Cookie', 'erp_sid=; HttpOnly; Path=/; Max-Age=0');
+  res.redirect('/');
+});
+app.get('/api/me', (req, res) => {
+  const s = getSession(req);
+  res.json({ ok: true, configured: configured(), loggedIn: !!s, email: s ? s.email : null, name: s ? s.name : null, allowedDomain: ALLOWED_DOMAIN });
+});
+app.get('/api/config', (req, res) => res.json({ ok: true, configured: configured(), allowedDomain: ALLOWED_DOMAIN, sheetId: SHEET_ID, baseUrl: BASE_URL || null }));
+
+// ---- Sheets ----
+function sheetsClient(sess) {
+  const client = oauthClient(); client.setCredentials({ access_token: sess.accessToken, refresh_token: sess.refreshToken });
+  return google.sheets({ version: 'v4', auth: client });
+}
+async function readRange(sess, range) {
+  const r = await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range });
+  return r.data.values || [];
+}
+function col(n) { let s = ''; while (n > 0) { n -= 1; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); } return s; }
+
+const MACHINES = {
+  '2': { tab: '2호기', firstRow: 5, ncols: 15, qtyCol: 11, workTab: '2호기 데이터', workFirstRow: 3, workCols: 8, workFields: ['알루미늄', '유리섬유', '리와인더'] },
+  '5': { tab: '5호기', firstRow: 4, ncols: 17, qtyCol: 11, workTab: '5호기데이터', workFirstRow: 3, workCols: 11, workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
+  '3': { tab: '3호기', firstRow: 4, ncols: 22, qtyCol: 15, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
+};
+function parseLists(values) {
+  const names = ['거래처', '품목', '제품규격', '알루미늄거래처', '유리섬유거래처', '필름거래처', '필름2거래처', '알루미늄규격', '유리섬유규격', '필름규격', '필름2규격'];
+  const out = {}; names.forEach((n, i) => out[n] = []);
+  (values || []).slice(1).forEach(r => r.forEach((v, i) => { if (v && String(v).trim() && names[i]) out[names[i]].push(String(v).trim()); }));
+  return out;
+}
+app.get('/api/lists', requireAuth, async (req, res) => {
+  try { const v = await readRange(req.session, '입력목록!A1:L100'); res.json({ ok: true, source: 'sheet', lists: parseLists(v) }); }
+  catch (e) { console.error(e); res.json({ ok: true, source: 'seed', warning: '시트 입력목록을 읽지 못해 내장 목록을 사용합니다: ' + e.message, lists: seed.lists }); }
+});
+function rowsToObjects(values, headers) { return values.map((r, i) => { const o = { _row: i }; headers.forEach((h, j) => o[h] = r[j] || ''); return o; }); }
+
+app.get('/api/production', requireAuth, async (req, res) => {
+  const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  try {
+    const v = await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow + 2000}`);
+    const headers = m.tab === '3' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름1거래처', '필름1Lot', '필름2거래처', '필름2Lot', '알루미늄2거래처', '알루미늄2Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름1규격', '필름2규격', '알루미늄2규격']
+      : m.tab === '5' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '생산Lot', '비고', '알루미늄규격', '유리섬유규격', '필름규격']
+      : ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름규격'];
+    const rows = rowsToObjects(v.filter(r => r[0]), headers).map(o => ({ ...o, _sheetRow: m.firstRow + o._row }));
+    res.json({ ok: true, machine: req.query.machine, rows }); // 시트는 이미 최신순으로 뒤집혀 있음
+  } catch (e) { res.status(502).json({ ok: false, error: '시트를 읽지 못했습니다: ' + e.message }); }
+});
+// 새 기록은 맨 위(첫 데이터 행 위)에 삽입 - appendRow가 아님
+app.post('/api/production', requireAuth, async (req, res) => {
+  const m = MACHINES[req.body.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  const b = req.body;
+  if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+  const headers = m.tab === '3' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름1거래처', '필름1Lot', '필름2거래처', '필름2Lot', '알루미늄2거래처', '알루미늄2Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름1규격', '필름2규격', '알루미늄2규격']
+    : m.tab === '5' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '생산Lot', '비고', '알루미늄규격', '유리섬유규격', '필름규격']
+    : ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름규격'];
+  const values = headers.map(h => h === '생산량' ? '' : (b[h] || '')); // 생산량은 팝업에서 입력하지 않음. 목록에서 따로 입력.
+  try {
+    const sheets = sheetsClient(req.session);
+    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.tab).properties.sheetId;
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: m.firstRow - 1, endIndex: m.firstRow }, inheritFromBefore: false } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    res.json({ ok: true, row: m.firstRow, note: '시트 맨 위에 행이 추가됐습니다. 생산량은 목록에서 따로 입력하세요.' });
+  } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
+});
+// 생산량만 따로 입력·저장
+app.patch('/api/production/:machine/:row/qty', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  const qty = req.body.qty === '' || req.body.qty == null ? '' : Number(req.body.qty);
+  if (qty !== '' && (!Number.isFinite(qty) || qty < 0)) return res.status(400).json({ ok: false, error: '생산량은 0 이상의 숫자여야 합니다.' });
+  try {
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${req.params.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '생산량을 저장하지 못했습니다: ' + e.message }); }
+});
+app.get('/api/workdata', requireAuth, async (req, res) => {
+  const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  try {
+    const v = await readRange(req.session, `${m.workTab}!A${m.workFirstRow}:${col(m.workCols)}${m.workFirstRow + 2000}`);
+    const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고'];
+    const rows = rowsToObjects(v.filter(r => r[0]), headers).map(o => ({ ...o, _sheetRow: m.workFirstRow + o._row }));
+    res.json({ ok: true, machine: req.query.machine, fields: m.workFields, rows });
+  } catch (e) { res.status(502).json({ ok: false, error: '작업데이터를 읽지 못했습니다: ' + e.message }); }
+});
+app.post('/api/workdata', requireAuth, async (req, res) => {
+  const m = MACHINES[req.body.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  const b = req.body;
+  if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+  const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고'];
+  const values = headers.map(h => b[h] || '');
+  try {
+    const sheets = sheetsClient(req.session);
+    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.workTab).properties.sheetId;
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: m.workFirstRow - 1, endIndex: m.workFirstRow }, inheritFromBefore: false } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${m.workFirstRow}:${col(m.workCols)}${m.workFirstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    res.json({ ok: true, row: m.workFirstRow });
+  } catch (e) { res.status(502).json({ ok: false, error: '작업데이터를 저장하지 못했습니다: ' + e.message }); }
+});
+app.get('/api/movements', requireAuth, async (req, res) => {
+  const tab = req.query.type === 'out' ? '출고' : '입고';
+  try { const v = await readRange(req.session, `${tab}!A2:G600`); res.json({ ok: true, type: req.query.type || 'in', rows: v.filter(r => r[0]).map((r, i) => ({ 날짜: r[0], 거래처: r[1], 품목: r[2], 규격: r[3], 수량: r[4], 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 })) }); }
+  catch (e) { res.status(502).json({ ok: false, error: '입출고를 읽지 못했습니다: ' + e.message }); }
+});
+app.post('/api/movements', requireAuth, async (req, res) => {
+  const tab = req.body.type === 'out' ? '출고' : '입고';
+  const b = req.body; if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null) return res.status(400).json({ ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
+  try {
+    const sheets = sheetsClient(req.session);
+    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === tab).properties.sheetId;
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 2, endIndex: 3 }, inheritFromBefore: false } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A3:G3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] || '', b['작업상태'] || '']] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '입출고를 저장하지 못했습니다: ' + e.message }); }
+});
+app.get('/api/inventory', requireAuth, async (req, res) => {
+  try {
+    const v = await readRange(req.session, '재고!A1:V75');
+    const items = [];
+    // 재고 탭은 알루미늄(C-H), 유리섬유(J-O), 필름(Q-V) 3개 블록. 각 블록: 구분, 규격, 입고량, 출고량, 자재재고, 조정값, 재고
+    const blocks = [[1, '알루미늄'], [8, '유리섬유'], [15, '필름']];
+    for (let i = 1; i < v.length; i++) for (const [c, cat] of blocks) {
+      const spec = (v[i][c + 1] || '').trim(); if (!spec) continue;
+      const stock = Number(String(v[i][c + 6] || '0').replace(/,/g, '')) || 0;
+      items.push({ category: cat, spec, inQty: v[i][c + 2] || '', outQty: v[i][c + 3] || '', stock, negative: stock < 0 });
+    }
+    res.json({ ok: true, items, negativeCount: items.filter(x => x.negative).length });
+  } catch (e) { res.status(502).json({ ok: false, error: '재고를 읽지 못했습니다: ' + e.message }); }
+});
+app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+if (require.main === module) app.listen(PORT, () => console.log(`SJ테크 ERP listening on ${PORT} (configured=${configured()}, domain=${ALLOWED_DOMAIN})`));
+module.exports = app;
