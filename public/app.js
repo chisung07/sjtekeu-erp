@@ -6,7 +6,9 @@ const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더
 async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt}); const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function today(){ return new Date().toISOString().slice(0,10); }
-function dl(name, arr, label){ return `<label>${label}</label><input list="dl-${name}" name="${name}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
+function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
+let curRows={};
+function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['비고'])}" id="note-${kind}-${r._sheetRow}" aria-label="비고" style="width:180px"><button onclick="saveNote('${kind}','${m}',${r._sheetRow})">저장</button></span>`; }
 
 async function init(){
   try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
@@ -51,17 +53,19 @@ async function machinePage(){
   if(state.tab==='work') return workPage(m);
   const d=await api(`/api/production?machine=${m}`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
+  curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button></div>
-  <div class="card table-wrap"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (따로 입력)</th><th>비고</th></tr>
-  ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${esc(r['비고'])}${m==='5'?' · 생산Lot: '+esc(r['생산Lot']||''):''}</td></tr>`).join('')}</table>
+  <div class="card table-wrap"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>수정</th></tr>
+  ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button></td></tr>`).join('')}</table>
   <p>최근 100건만 표시합니다. 전체는 시트에서 확인하세요.</p></div>`;
 }
 window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
+  curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button></div>
-  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고</th></tr>
-  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
+  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr>
+  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button></td></tr>`).join('')}</table></div>`;
 }
 async function movementsPage(type){
   const d=await api(`/api/movements?type=${type}`);
@@ -94,32 +98,34 @@ function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="
 function closeModal(){ $('#modal').innerHTML=''; }
 window.closeModal=closeModal;
 function formData(form){ const o={}; new FormData(form).forEach((v,k)=>o[k]=String(v).trim()); return o; }
-window.openProdForm=m=>{
-  const L=lists, film2 = m==='3';
-  openModal(`<h3>${M[m].name} 작업일보 입력</h3><form id="f" onsubmit="return submitProd(event,'${m}')">
-  <label>날짜</label><input type="date" name="날짜" value="${today()}" required>
-  ${dl('거래처', L['거래처']||[], '거래처')}${dl('품목', L['품목']||[], '품목')}${dl('규격', L['제품규격']||[], '제품 규격')}
-  ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처')}<label>알루미늄 Lot</label><input name="알루미늄Lot">
-  ${dl('유리섬유거래처', L['유리섬유거래처']||[], '유리섬유 거래처')}<label>유리섬유 Lot</label><input name="유리섬유Lot">
-  ${dl('필름거래처', L['필름거래처']||[], '필름 거래처')}<label>필름 Lot</label><input name="필름Lot">
-  ${film2?`${dl('필름2거래처', L['필름2거래처']||[], '필름2 거래처')}<label>필름2 Lot</label><input name="필름2Lot">${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄2 거래처')}<label>알루미늄2 Lot</label><input name="알루미늄2Lot">`:''}
-  ${m==='5'?'<label>생산 Lot (5호기만)</label><input name="생산Lot">':''}
-  ${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격')}${dl('유리섬유규격', L['유리섬유규격']||[], '유리섬유 규격')}${dl('필름규격', L['필름규격']||[], '필름 규격')}
-  ${film2?`${dl('필름2규격', L['필름2규격']||[], '필름2 규격')}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄2 규격')}`:''}
-  <label>비고</label><input name="비고">
-  <p style="color:#667085">생산량은 이 팝업에서 입력하지 않습니다. 저장 후 목록에서 따로 입력하세요.</p>
-  <button class="primary" type="submit">저장 (맨 위에 추가)</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+window.openProdForm=(m,row)=>{
+  const L=lists, film2 = m==='3', r=row?curRows[row]||{}:{}, edit=!!row;
+  const filmName = film2?'필름1':'필름';
+  openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${row||'null'})">
+  <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
+  ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
+  ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처', r['알루미늄거래처'])}<label>알루미늄 Lot</label><input name="알루미늄Lot" value="${esc(r['알루미늄Lot'])}">
+  ${dl('유리섬유거래처', L['유리섬유거래처']||[], '유리섬유 거래처', r['유리섬유거래처'])}<label>유리섬유 Lot</label><input name="유리섬유Lot" value="${esc(r['유리섬유Lot'])}">
+  ${dl(filmName+'거래처', L['필름거래처']||[], filmName+' 거래처', r[filmName+'거래처'])}<label>${filmName} Lot</label><input name="${filmName}Lot" value="${esc(r[filmName+'Lot'])}">
+  ${film2?`${dl('필름2거래처', L['필름2거래처']||[], '필름2 거래처', r['필름2거래처'])}<label>필름2 Lot</label><input name="필름2Lot" value="${esc(r['필름2Lot'])}">${dl('알루미늄2거래처', L['알루미늄거래처']||[], '알루미늄2 거래처', r['알루미늄2거래처'])}<label>알루미늄2 Lot</label><input name="알루미늄2Lot" value="${esc(r['알루미늄2Lot'])}">`:''}
+  ${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격', r['알루미늄규격'])}${dl('유리섬유규격', L['유리섬유규격']||[], '유리섬유 규격', r['유리섬유규격'])}${dl(filmName+'규격', L['필름규격']||[], filmName+' 규격', r[filmName+'규격'])}
+  ${film2?`${dl('필름2규격', L['필름2규격']||[], '필름2 규격', r['필름2규격'])}${dl('알루미늄2규격', L['알루미늄규격']||[], '알루미늄2 규격', r['알루미늄2규격'])}`:''}
+  <p style="color:#667085">생산량과 비고는 이 팝업에서 입력하지 않습니다. 목록에서 즉석으로 입력하세요.</p>
+  <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitProd=async(e,m)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/production/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); alert('생산량을 저장했습니다.'); }catch(err){ alert(err.message); } };
-window.openWorkForm=(m, pre={})=>{
-  openModal(`<h3>${M[m].name} 작업데이터 입력</h3><form onsubmit="return submitWork(event,'${m}')">
-  <label>날짜</label><input type="date" name="날짜" value="${pre['날짜']||today()}" required>
-  ${dl('거래처', lists['거래처']||[], '거래처')}${dl('품목', lists['품목']||[], '품목')}${dl('규격', lists['제품규격']||[], '제품 규격')}
-  ${M[m].work.map(f=>`<label>${f}</label><input name="${f}">`).join('')}
-  <label>비고</label><input name="비고"><button class="primary" type="submit">저장 (맨 위에 추가)</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+window.saveNote=async(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value; const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`; try{ await api(path,{method:'PATCH', body:JSON.stringify({note:v})}); alert('비고를 저장했습니다.'); }catch(err){ alert(err.message); } };
+window.openWorkForm=(m, pre, row)=>{
+  const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
+  openModal(`<h3>${M[m].name} 작업데이터 ${edit?'수정':'입력'}</h3><form onsubmit="return submitWork(event,'${m}',${row||'null'})">
+  <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
+  ${dl('거래처', lists['거래처']||[], '거래처', r['거래처'])}${dl('품목', lists['품목']||[], '품목', r['품목'])}${dl('규격', lists['제품규격']||[], '제품 규격', r['규격'])}
+  ${M[m].work.map(f=>`<label>${f}</label><input name="${f}" value="${esc(r[f])}">`).join('')}
+  <p style="color:#667085">비고는 목록에서 즉석으로 입력하세요.</p>
+  <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitWork=async(e,m)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitWork=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/workdata/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 window.openMoveForm=t=>{
   const label=t==='in'?'입고':'출고';
   openModal(`<h3>${label} 입력</h3><form onsubmit="return submitMove(event,'${t}')">
