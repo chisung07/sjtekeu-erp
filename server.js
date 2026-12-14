@@ -143,6 +143,33 @@ function prodHeaders(m) {
     : m.tab === '5' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
     : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
 }
+// 기준정보(입력목록) 추가·삭제 - ERP 기준정보 화면에서 시트 입력목록 탭을 직접 수정
+const LIST_COLS = { '거래처':1,'품목':2,'제품규격':3,'알루미늄거래처':4,'유리섬유거래처':5,'필름거래처':6,'필름2거래처':7,'알루미늄규격':8,'유리섬유규격':9,'필름규격':10,'필름2규격':11 };
+app.post('/api/lists', requireAuth, async (req, res) => {
+  const colIdx = LIST_COLS[req.body.category], value = String(req.body.value || '').trim();
+  if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
+  try {
+    const letter = col(colIdx);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    if (v.some(r => String(r[0] || '').trim() === value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
+    let row = v.findIndex(r => !String(r[0] || '').trim());
+    row = row === -1 ? v.length + 2 : row + 2;
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[value]] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '기준정보를 추가하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/lists', requireAuth, async (req, res) => {
+  const colIdx = LIST_COLS[req.body.category], value = String(req.body.value || '').trim();
+  if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
+  try {
+    const letter = col(colIdx);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    const idx = v.findIndex(r => String(r[0] || '').trim() === value);
+    if (idx === -1) return res.status(404).json({ ok: false, error: '항목을 찾지 못했습니다.' });
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${idx + 2}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['']] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '기준정보를 삭제하지 못했습니다: ' + e.message }); }
+});
 function rowsToObjects(values, headers) { return values.map((r, i) => { const o = { _row: i }; headers.forEach((h, j) => o[h] = r[j] || ''); return o; }); }
 
 app.get('/api/production', requireAuth, async (req, res) => {
@@ -169,14 +196,55 @@ app.post('/api/production', requireAuth, async (req, res) => {
     res.json({ ok: true, row: m.firstRow, note: '시트 맨 위에 행이 추가됐습니다. 생산량은 목록에서 따로 입력하세요.' });
   } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
 });
+// ---- BOM 자재 차감 ----
+// 생산량(M)만큼 사용한 자재 규격 재고에서 차감한다. 차감 내역은 'BOM차감' 탭에 기록하고,
+// 재고 화면에서 시트 재고 - BOM차감 합계 = 실재고로 표시한다. (재고 탭 수식은 건드리지 않음)
+const BOM_TAB = 'BOM차감';
+const BOM_HEADERS = ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'];
+function bomMaterials(m, rowObj) {
+  // rowObj: 헤더->값. 자재구분/규격 목록 반환
+  const out = [];
+  const add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
+  add('알루미늄', rowObj['알루미늄규격']);
+  add('유리섬유', rowObj['유리섬유규격']);
+  if (m.tab === '3') { add('필름', rowObj['필름1규격']); add('필름', rowObj['필름2규격']); add('알루미늄', rowObj['알루미늄2규격']); }
+  else add('필름', rowObj['필름규격']);
+  return out;
+}
+async function ensureBomTab(sess) {
+  const sheets = sheetsClient(sess);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
+  if (!meta.data.sheets.find(x => x.properties.title === BOM_TAB)) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: BOM_TAB } } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${BOM_TAB}!A1:G1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [BOM_HEADERS] } });
+  }
+}
+async function bomLog(sess, machineName, sheetRow, materials, delta, note) {
+  if (!delta || !materials.length) return [];
+  await ensureBomTab(sess);
+  const today = new Date().toISOString().slice(0, 10);
+  const values = materials.map(x => [today, machineName, sheetRow, x.cat, x.spec, delta, note || '생산량만큼 자동차감']);
+  await sheetsClient(sess).spreadsheets.values.append({ spreadsheetId: SHEET_ID, range: `${BOM_TAB}!A:G`, valueInputOption: 'USER_ENTERED', requestBody: { values } });
+  return values.map(v => ({ category: v[3], spec: v[4], qty: delta }));
+}
+async function readProdRow(sess, m, row) {
+  const cur = (await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}` })).data.values?.[0] || [];
+  const obj = {}; prodHeaders(m).forEach((h, i) => obj[h] = cur[i] || '');
+  return { cur, obj };
+}
 // 생산량만 따로 입력·저장
 app.patch('/api/production/:machine/:row/qty', requireAuth, async (req, res) => {
   const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   const qty = req.body.qty === '' || req.body.qty == null ? '' : Number(req.body.qty);
   if (qty !== '' && (!Number.isFinite(qty) || qty < 0)) return res.status(400).json({ ok: false, error: '생산량은 0 이상의 숫자여야 합니다.' });
   try {
-    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${req.params.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
-    res.json({ ok: true });
+    const row = Number(req.params.row);
+    const { obj } = await readProdRow(req.session, m, row);
+    const oldQty = Number(String(obj['생산량'] || '').replace(/,/g, '')) || 0;
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
+    const delta = (qty === '' ? 0 : qty) - oldQty;
+    const deducted = await bomLog(req.session, m.tab, row, bomMaterials(m, obj), delta);
+    res.json({ ok: true, bom: deducted });
   } catch (e) { res.status(502).json({ ok: false, error: '생산량을 저장하지 못했습니다: ' + e.message }); }
 });
 // 비고만 즉석 입력·저장 (생산량과 같은 방식)
@@ -199,6 +267,17 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
     const headers = prodHeaders(m);
     const values = headers.map((h, i) => h === '생산Lot' ? '' : (['생산량','비고'].includes(h) ? (cur[i] || '') : (b[h] ?? cur[i] ?? '')));
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    // 자재 규격이 바뀌었고 생산량이 있으면 BOM 차감을 옛 규격에서 되돌리고 새 규격에 적용
+    const qtyNow = Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0;
+    if (qtyNow) {
+      const oldObj = {}; headers.forEach((h, i) => oldObj[h] = cur[i] || '');
+      const newObj = {}; headers.forEach((h, i) => newObj[h] = values[i] || '');
+      const oldM = bomMaterials(m, oldObj), newM = bomMaterials(m, newObj);
+      if (JSON.stringify(oldM) !== JSON.stringify(newM)) {
+        await bomLog(req.session, m.tab, row, oldM, -qtyNow, '수정으로 차감 되돌림');
+        await bomLog(req.session, m.tab, row, newM, qtyNow, '수정으로 재차감');
+      }
+    }
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
@@ -272,9 +351,16 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
     const blocks = [[1, '알루미늄'], [8, '유리섬유'], [15, '필름']];
     for (let i = 1; i < v.length; i++) for (const [c, cat] of blocks) {
       const spec = (v[i][c + 1] || '').trim(); if (!spec) continue;
-      const stock = Number(String(v[i][c + 6] || '0').replace(/,/g, '')) || 0;
-      items.push({ category: cat, spec, inQty: v[i][c + 2] || '', outQty: v[i][c + 3] || '', stock, negative: stock < 0 });
+      const sheetStock = Number(String(v[i][c + 6] || '0').replace(/,/g, '')) || 0;
+      items.push({ category: cat, spec, inQty: v[i][c + 2] || '', outQty: v[i][c + 3] || '', baseQty: v[i][c + 4] || '', adjustQty: v[i][c + 5] || '', sheetStock, bomQty: 0, stock: sheetStock, negative: sheetStock < 0, _sheetRow: i + 1 });
     }
+    // BOM차감 합계를 빼서 실재고 계산 (탭이 없으면 차감 없음)
+    try {
+      const bv = await readRange(req.session, `${BOM_TAB}!A2:G5000`);
+      const sums = {};
+      bv.forEach(r => { const k = (r[3] || '') + '|' + (r[4] || ''); sums[k] = (sums[k] || 0) + (Number(String(r[5] || '').replace(/,/g, '')) || 0); });
+      items.forEach(x => { x.bomQty = sums[x.category + '|' + x.spec] || 0; x.stock = x.sheetStock - x.bomQty; x.negative = x.stock < 0; });
+    } catch { /* BOM차감 탭 없음 */ }
     res.json({ ok: true, items, negativeCount: items.filter(x => x.negative).length });
   } catch (e) { res.status(502).json({ ok: false, error: '재고를 읽지 못했습니다: ' + e.message }); }
 });
@@ -320,6 +406,18 @@ app.put('/api/inspection/:row', requireAuth, async (req, res) => {
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A${row}:E${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 수정하지 못했습니다: ' + e.message }); }
+});
+// 재고 조정값 수정 (재고 탭 조정값 열: 알루미늄 G, 유리섬유 N, 필름 U)
+app.patch('/api/inventory/adjust', requireAuth, async (req, res) => {
+  const cols = { '알루미늄': 'G', '유리섬유': 'N', '필름': 'U' };
+  const letter = cols[req.body.category], row = Number(req.body.row);
+  const adjust = req.body.adjust === '' || req.body.adjust == null ? '' : Number(req.body.adjust);
+  if (!letter || !Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '조정할 재고 행이 올바르지 않습니다.' });
+  if (adjust !== '' && !Number.isFinite(adjust)) return res.status(400).json({ ok: false, error: '조정값은 숫자여야 합니다.' });
+  try {
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `재고!${letter}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[adjust]] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '조정값을 저장하지 못했습니다: ' + e.message }); }
 });
 app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
