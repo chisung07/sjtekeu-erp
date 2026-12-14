@@ -1,4 +1,4 @@
-/* SJ테크 직원용 ERP - 외부 호스팅용 서버
+/* SJ테크 ERP - 외부 호스팅용 서버
  * 저장소: Google Sheets "작업일보" (SHEET_ID). 원본 "26작업일보"는 절대 사용하지 않음.
  * 로그인: Google OAuth. 허용 도메인(ALLOWED_EMAIL_DOMAIN, 기본 gmail.com)에 속한 Google 계정으로 로그인.
  * 회사 메일(@sjthn.com)은 Hiworks 메일이라 Google 계정이 아니므로 Google OAuth 로그인이 되지 않아, Gmail 계정으로 로그인한다.
@@ -329,7 +329,13 @@ app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
 });
 app.get('/api/movements', requireAuth, async (req, res) => {
   const tab = req.query.type === 'out' ? '출고' : '입고';
-  try { const v = await readRange(req.session, `${tab}!A2:G600`); res.json({ ok: true, type: req.query.type || 'in', rows: v.filter(r => r[0]).map((r, i) => ({ 날짜: r[0], 거래처: r[1], 품목: r[2], 규격: r[3], 수량: r[4], 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 })) }); }
+  try {
+    const v = await readRange(req.session, `${tab}!A2:G2000`);
+    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 }))
+      .filter(r => r['날짜'])
+      .sort((a, b) => String(b['날짜']).localeCompare(String(a['날짜'])) || b._sheetRow - a._sheetRow); // 최신순
+    res.json({ ok: true, type: req.query.type || 'in', rows });
+  }
   catch (e) { res.status(502).json({ ok: false, error: '입출고를 읽지 못했습니다: ' + e.message }); }
 });
 app.post('/api/movements', requireAuth, async (req, res) => {
