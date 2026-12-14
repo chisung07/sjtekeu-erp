@@ -37,14 +37,6 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,se
 .pill{border-radius:999px;padding:10px 18px}.pill.active{background:#1c2128;color:#fff;border-color:#1c2128;font-weight:700}
 th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
 
-.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(135deg,#141a22 0%,#1c2b3a 55%,#1971c2 130%)}
-.login-card{background:#fff;border-radius:20px;padding:44px 40px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35)}
-.login-logo{width:64px;height:64px;margin:0 auto 18px;border-radius:16px;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;letter-spacing:-.02em}
-.login-card h1{font-size:30px;margin:0 0 6px;letter-spacing:-.02em}.login-sub{color:var(--blue);font-weight:700;margin:0 0 18px}
-.login-desc{color:var(--muted);line-height:1.6;margin:0 0 28px}
-.login-btn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1c2128;border:1px solid #d0d5dd;border-radius:12px;padding:15px 20px;font-size:17px;font-weight:700;text-decoration:none;min-height:56px}
-.login-btn:hover{background:#f9fafb;border-color:#98a2b3}.g-mark{font-weight:800;font-size:20px;color:#4285f4}
-.login-note{color:#98a2b3;font-size:13px;margin:18px 0 0;line-height:1.5}
 
 /* 반응형: 태블릿·폰에서는 메뉴가 위로, 표는 좌우 스크롤, 카드는 한 줄씩 */
 @media(max-width:1024px){
@@ -77,3 +69,18 @@ th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
 .cell-sub{color:var(--muted);font-size:12px;margin-top:0;line-height:1.25}
 
 td input,td button{min-height:32px;padding:4px 10px}
+
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;position:relative;overflow:hidden;background:linear-gradient(135deg,#0b1e3a 0%,#123a6b 45%,#1c5fa8 100%)}
+.login-wave{position:absolute;border-radius:50%;filter:blur(2px);opacity:.85;pointer-events:none}
+.wave1{width:130vw;height:55vh;left:-30vw;top:38%;background:linear-gradient(90deg,rgba(140,170,255,.0),rgba(170,200,255,.75),rgba(240,220,255,.9),rgba(140,200,255,.0));transform:rotate(-8deg);border-radius:45% 55% 60% 40%}
+.wave2{width:120vw;height:45vh;right:-35vw;top:-12%;background:linear-gradient(90deg,rgba(160,210,255,.0),rgba(200,225,255,.8),rgba(255,235,200,.75),rgba(160,210,255,.0));transform:rotate(10deg);border-radius:55% 45% 40% 60%}
+.login-card{position:relative;z-index:1;background:rgba(255,255,255,.72);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(255,255,255,.65);border-radius:24px;padding:42px 40px 30px;width:100%;max-width:460px;text-align:center;box-shadow:0 30px 70px rgba(0,10,40,.45)}
+.login-logo-img{width:230px;max-width:75%;height:auto;margin:0 auto 10px;display:block}
+.login-brand{font-weight:800;font-size:18px;color:#1c2128;margin-bottom:26px}
+.login-card h1{font-size:32px;margin:0 0 12px;letter-spacing:-.02em;color:#101828}
+.login-desc{color:#475467;line-height:1.6;margin:0 0 26px;font-size:15px}
+.login-btn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1c2128;border:1px solid rgba(208,213,221,.9);border-radius:14px;padding:15px 20px;font-size:17px;font-weight:700;text-decoration:none;min-height:56px;box-shadow:0 6px 18px rgba(16,24,40,.10)}
+.login-btn:hover{background:#f9fafb}.g-mark{font-weight:800;font-size:20px;color:#4285f4}
+.login-info{margin-top:20px;background:rgba(255,255,255,.65);border:1px solid rgba(255,255,255,.8);border-radius:14px;padding:14px 16px;color:#475467;font-size:14px;line-height:1.6;text-align:left}
+.login-copy{color:#667085;font-size:13px;margin:22px 0 0}
+@media(max-width:560px){.login-card{padding:32px 22px 24px}.login-card h1{font-size:27px}}

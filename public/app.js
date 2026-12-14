@@ -20,12 +20,16 @@ function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['�
 async function init(){
   try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
   if(!me.configured){ $('#app').innerHTML=`<div class="card"><h2>로그인이 아직 설정되지 않았습니다</h2><p>관리자가 Google OAuth 클라이언트 ID/SECRET과 BASE_URL을 설정해야 합니다. .env를 확인하세요.</p></div>`; return; }
-  if(!me.loggedIn){ $('#app').innerHTML=`<div class="login-wrap"><div class="login-card">
-    <div class="login-logo">SJ</div>
-    <h1>SJ테크 ERP</h1><p class="login-sub">생산 · 입출고 · 재고</p>
-    <p class="login-desc">현장 작업일보와 작업데이터,<br>입출고와 재고를 한곳에서 관리합니다.</p>
+  if(!me.loggedIn){ $('#app').innerHTML=`<div class="login-wrap">
+    <div class="login-wave wave1"></div><div class="login-wave wave2"></div>
+    <div class="login-card">
+    <img class="login-logo-img" src="/logo.png" alt="SJ테크">
+    <div class="login-brand">SJ테크 ERP</div>
+    <h1>SJ테크 ERP</h1>
+    <p class="login-desc">Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p>
     <a href="/auth/google" class="login-btn"><span class="g-mark">G</span> Google 계정으로 로그인</a>
-    <p class="login-note">회사에서 쓰는 Google 계정(@${esc(me.allowedDomain)})으로 로그인하세요.</p>
+    <div class="login-info">ⓘ&nbsp; 승인된 Google 계정만 접속 가능합니다.<br>로그인 문의: 관리자</div>
+    <p class="login-copy">© SJ테크. All rights reserved.</p>
     </div></div>`; return; }
   try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }
   render();
