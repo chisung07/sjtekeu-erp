@@ -143,6 +143,33 @@ function prodHeaders(m) {
     : m.tab === '5' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
     : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
 }
+// 기준정보(입력목록) 추가·삭제 - ERP 기준정보 화면에서 시트 입력목록 탭을 직접 수정
+const LIST_COLS = { '거래처':1,'품목':2,'제품규격':3,'알루미늄거래처':4,'유리섬유거래처':5,'필름거래처':6,'필름2거래처':7,'알루미늄규격':8,'유리섬유규격':9,'필름규격':10,'필름2규격':11 };
+app.post('/api/lists', requireAuth, async (req, res) => {
+  const colIdx = LIST_COLS[req.body.category], value = String(req.body.value || '').trim();
+  if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
+  try {
+    const letter = col(colIdx);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    if (v.some(r => String(r[0] || '').trim() === value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
+    let row = v.findIndex(r => !String(r[0] || '').trim());
+    row = row === -1 ? v.length + 2 : row + 2;
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[value]] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '기준정보를 추가하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/lists', requireAuth, async (req, res) => {
+  const colIdx = LIST_COLS[req.body.category], value = String(req.body.value || '').trim();
+  if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
+  try {
+    const letter = col(colIdx);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    const idx = v.findIndex(r => String(r[0] || '').trim() === value);
+    if (idx === -1) return res.status(404).json({ ok: false, error: '항목을 찾지 못했습니다.' });
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${idx + 2}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['']] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '기준정보를 삭제하지 못했습니다: ' + e.message }); }
+});
 function rowsToObjects(values, headers) { return values.map((r, i) => { const o = { _row: i }; headers.forEach((h, j) => o[h] = r[j] || ''); return o; }); }
 
 app.get('/api/production', requireAuth, async (req, res) => {
@@ -302,7 +329,13 @@ app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
 });
 app.get('/api/movements', requireAuth, async (req, res) => {
   const tab = req.query.type === 'out' ? '출고' : '입고';
-  try { const v = await readRange(req.session, `${tab}!A2:G600`); res.json({ ok: true, type: req.query.type || 'in', rows: v.filter(r => r[0]).map((r, i) => ({ 날짜: r[0], 거래처: r[1], 품목: r[2], 규격: r[3], 수량: r[4], 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 })) }); }
+  try {
+    const v = await readRange(req.session, `${tab}!A2:G2000`);
+    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 }))
+      .filter(r => r['날짜'])
+      .sort((a, b) => String(b['날짜']).localeCompare(String(a['날짜'])) || b._sheetRow - a._sheetRow); // 최신순
+    res.json({ ok: true, type: req.query.type || 'in', rows });
+  }
   catch (e) { res.status(502).json({ ok: false, error: '입출고를 읽지 못했습니다: ' + e.message }); }
 });
 app.post('/api/movements', requireAuth, async (req, res) => {
@@ -325,7 +358,7 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
     for (let i = 1; i < v.length; i++) for (const [c, cat] of blocks) {
       const spec = (v[i][c + 1] || '').trim(); if (!spec) continue;
       const sheetStock = Number(String(v[i][c + 6] || '0').replace(/,/g, '')) || 0;
-      items.push({ category: cat, spec, inQty: v[i][c + 2] || '', outQty: v[i][c + 3] || '', sheetStock, bomQty: 0, stock: sheetStock, negative: sheetStock < 0 });
+      items.push({ category: cat, spec, inQty: v[i][c + 2] || '', outQty: v[i][c + 3] || '', baseQty: v[i][c + 4] || '', adjustQty: v[i][c + 5] || '', sheetStock, bomQty: 0, stock: sheetStock, negative: sheetStock < 0, _sheetRow: i + 1 });
     }
     // BOM차감 합계를 빼서 실재고 계산 (탭이 없으면 차감 없음)
     try {
@@ -379,6 +412,18 @@ app.put('/api/inspection/:row', requireAuth, async (req, res) => {
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A${row}:E${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 수정하지 못했습니다: ' + e.message }); }
+});
+// 재고 조정값 수정 (재고 탭 조정값 열: 알루미늄 G, 유리섬유 N, 필름 U)
+app.patch('/api/inventory/adjust', requireAuth, async (req, res) => {
+  const cols = { '알루미늄': 'G', '유리섬유': 'N', '필름': 'U' };
+  const letter = cols[req.body.category], row = Number(req.body.row);
+  const adjust = req.body.adjust === '' || req.body.adjust == null ? '' : Number(req.body.adjust);
+  if (!letter || !Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '조정할 재고 행이 올바르지 않습니다.' });
+  if (adjust !== '' && !Number.isFinite(adjust)) return res.status(400).json({ ok: false, error: '조정값은 숫자여야 합니다.' });
+  try {
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `재고!${letter}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[adjust]] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '조정값을 저장하지 못했습니다: ' + e.message }); }
 });
 app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
