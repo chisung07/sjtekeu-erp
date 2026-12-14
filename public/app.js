@@ -7,7 +7,14 @@ async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'app
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function today(){ return new Date().toISOString().slice(0,10); }
 function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
-let curRows={};
+let curRows={}, curList={rows:[], rowHtml:null};
+function searchBox(ph){ return `<span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
+window.onSearch=q=>{
+  q=String(q||'').trim().toLowerCase();
+  const rows=q?curList.rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q)):curList.rows;
+  const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.slice(0,100).map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
+  const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
+};
 function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['비고'])}" id="note-${kind}-${r._sheetRow}" aria-label="비고" style="width:180px"><button onclick="saveNote('${kind}','${m}',${r._sheetRow})">저장</button></span>`; }
 
 async function init(){
@@ -54,31 +61,36 @@ async function machinePage(){
   const d=await api(`/api/production?machine=${m}`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button></div>
-  <div class="card table-wrap"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>수정</th></tr>
-  ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button></td></tr>`).join('')}</table>
-  <p>최근 100건만 표시합니다. 전체는 시트에서 확인하세요.</p></div>`;
+  curList={rows:d.rows, rowHtml:r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button></td></tr>`};
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
+  <div class="card table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
+  ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
+  <p>최근 100건만 표시합니다. 검색하면 전체 기록에서 찾습니다.</p></div>`;
 }
 window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button></div>
-  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr>
-  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button></td></tr>`).join('')}</table></div>`;
+  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button></td></tr>`};
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
+  <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
+  ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function movementsPage(type){
   const d=await api(`/api/movements?type=${type}`);
   const label=type==='in'?'입고':'출고';
-  return `<h2>${label}</h2><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>
-  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr>
-  ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
+  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td></tr>`};
+  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
+  <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr></thead><tbody id="tbody">
+  ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function inventoryPage(){
   const d=await api('/api/inventory');
+  curList={rows:d.items, rowHtml:x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td class="${x.negative?'neg':''}">${x.stock}</td></tr>`};
   return `<h2>재고</h2>${d.negativeCount?`<div class="warn">음수 재고 ${d.negativeCount}건 — 실물 확인이 필요합니다.</div>`:''}
-  <div class="card table-wrap"><table><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr>
-  ${d.items.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td class="${x.negative?'neg':''}">${x.stock}</td></tr>`).join('')}</table></div>`;
+  <div class="toolbar">${searchBox('검색: 구분, 규격 등')}</div>
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr></thead><tbody id="tbody">
+  ${d.items.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 function masterPage(){
   const sec=(t,k)=>`<div class="card"><h3>${t}</h3><p>${(lists[k]||[]).map(esc).join(', ')||'—'}</p></div>`;
