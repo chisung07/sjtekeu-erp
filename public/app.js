@@ -31,7 +31,7 @@ async function init(){
     <p class="login-desc">Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p>
     <a href="/auth/google" class="login-btn"><span class="g-mark">G</span> Google 계정으로 로그인</a>
     <div class="login-info">ⓘ&nbsp; 승인된 Google 계정만 접속 가능합니다.<br>로그인 문의: 관리자(lcs@sjthn.com)</div>
-    <p class="login-copy">© SJ테크. All rights reserved.</p>
+    <p class="login-copy">SJ테크 ERP는 현장 작업일보와 작업데이터, 입출고와 재고를 관리하는 회사 내부 업무용 앱입니다.<br><a href="/privacy.html">개인정보처리방침</a> · © SJ테크. All rights reserved.</p>
     </div></div>`; return; }
   try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }
   render();
