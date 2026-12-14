@@ -330,9 +330,9 @@ app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
 app.get('/api/movements', requireAuth, async (req, res) => {
   const tab = req.query.type === 'out' ? '출고' : '입고';
   try {
-    const v = await readRange(req.session, `${tab}!A2:G2000`);
-    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 2 }))
-      .filter(r => r['날짜'])
+    const v = await readRange(req.session, `${tab}!A3:G2000`); // 1행 제목, 2행 헤더, 3행부터 데이터
+    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 3 }))
+      .filter(r => r['날짜'] && r['날짜'] !== '날짜')
       .sort((a, b) => String(b['날짜']).localeCompare(String(a['날짜'])) || b._sheetRow - a._sheetRow); // 최신순
     res.json({ ok: true, type: req.query.type || 'in', rows });
   }
