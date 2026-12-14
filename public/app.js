@@ -24,6 +24,7 @@ async function init(){
     <div class="login-wave wave1"></div><div class="login-wave wave2"></div>
     <div class="login-card">
     <img class="login-logo-img" src="/logo.png" alt="SJ테크">
+    <div><span class="login-badge">직원 전용</span></div>
     <p class="login-desc">Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p>
     <a href="/auth/google" class="login-btn"><span class="g-mark">G</span> Google 계정으로 로그인</a>
     <div class="login-info">ⓘ&nbsp; 승인된 Google 계정만 접속 가능합니다.<br>로그인 문의: 관리자(lcs@sjthn.com)</div>
