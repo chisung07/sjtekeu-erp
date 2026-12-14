@@ -349,6 +349,19 @@ app.post('/api/movements', requireAuth, async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '입출고를 저장하지 못했습니다: ' + e.message }); }
 });
+// 입고·출고 수정
+app.put('/api/movements/:type/:row', requireAuth, async (req, res) => {
+  const tab = req.params.type === 'out' ? '출고' : '입고';
+  const b = req.body, row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
+  if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null || b['수량'] === '') return res.status(400).json({ ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
+  try {
+    const cur = (await sheetsClient(req.session).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:G${row}` })).data.values?.[0] || [];
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:G${row}`, valueInputOption: 'USER_ENTERED',
+      requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] ?? cur[5] ?? '', cur[6] || '']] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '입출고를 수정하지 못했습니다: ' + e.message }); }
+});
 app.get('/api/inventory', requireAuth, async (req, res) => {
   try {
     const v = await readRange(req.session, '재고!A1:V75');
