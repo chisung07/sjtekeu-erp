@@ -111,9 +111,9 @@ async function readRange(sess, range) {
 function col(n) { let s = ''; while (n > 0) { n -= 1; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); } return s; }
 
 const MACHINES = {
-  '2': { tab: '2호기', firstRow: 5, ncols: 15, qtyCol: 11, workTab: '2호기 데이터', workFirstRow: 3, workCols: 8, workFields: ['알루미늄', '유리섬유', '리와인더'] },
-  '5': { tab: '5호기', firstRow: 4, ncols: 17, qtyCol: 11, workTab: '5호기데이터', workFirstRow: 3, workCols: 11, workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
-  '3': { tab: '3호기', firstRow: 4, ncols: 22, qtyCol: 15, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
+  '2': { tab: '2호기', firstRow: 5, ncols: 15, qtyCol: 11, noteCol: 12, workTab: '2호기 데이터', workFirstRow: 3, workCols: 8, workFields: ['알루미늄', '유리섬유', '리와인더'] },
+  '5': { tab: '5호기', firstRow: 4, ncols: 17, qtyCol: 11, noteCol: 13, workTab: '5호기데이터', workFirstRow: 3, workCols: 11, workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
+  '3': { tab: '3호기', firstRow: 4, ncols: 22, qtyCol: 15, noteCol: 16, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
 };
 function parseLists(values) {
   const names = ['거래처', '품목', '제품규격', '알루미늄거래처', '유리섬유거래처', '필름거래처', '필름2거래처', '알루미늄규격', '유리섬유규격', '필름규격', '필름2규격'];
@@ -125,15 +125,19 @@ app.get('/api/lists', requireAuth, async (req, res) => {
   try { const v = await readRange(req.session, '입력목록!A1:L100'); res.json({ ok: true, source: 'sheet', lists: parseLists(v) }); }
   catch (e) { console.error(e); res.json({ ok: true, source: 'seed', warning: '시트 입력목록을 읽지 못해 내장 목록을 사용합니다: ' + e.message, lists: seed.lists }); }
 });
+
+function prodHeaders(m) {
+  return m.tab === '3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격']
+    : m.tab === '5' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
+    : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
+}
 function rowsToObjects(values, headers) { return values.map((r, i) => { const o = { _row: i }; headers.forEach((h, j) => o[h] = r[j] || ''); return o; }); }
 
 app.get('/api/production', requireAuth, async (req, res) => {
   const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   try {
     const v = await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow + 2000}`);
-    const headers = m.tab === '3' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름1거래처', '필름1Lot', '필름2거래처', '필름2Lot', '알루미늄2거래처', '알루미늄2Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름1규격', '필름2규격', '알루미늄2규격']
-      : m.tab === '5' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '생산Lot', '비고', '알루미늄규격', '유리섬유규격', '필름규격']
-      : ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름규격'];
+    const headers = prodHeaders(m);
     const rows = rowsToObjects(v.filter(r => r[0]), headers).map(o => ({ ...o, _sheetRow: m.firstRow + o._row }));
     res.json({ ok: true, machine: req.query.machine, rows }); // 시트는 이미 최신순으로 뒤집혀 있음
   } catch (e) { res.status(502).json({ ok: false, error: '시트를 읽지 못했습니다: ' + e.message }); }
@@ -143,10 +147,8 @@ app.post('/api/production', requireAuth, async (req, res) => {
   const m = MACHINES[req.body.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   const b = req.body;
   if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
-  const headers = m.tab === '3' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름1거래처', '필름1Lot', '필름2거래처', '필름2Lot', '알루미늄2거래처', '알루미늄2Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름1규격', '필름2규격', '알루미늄2규격']
-    : m.tab === '5' ? ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '생산Lot', '비고', '알루미늄규격', '유리섬유규격', '필름규격']
-    : ['날짜', '거래처', '품목', '규격', '알루미늄거래처', '알루미늄Lot', '유리섬유거래처', '유리섬유Lot', '필름거래처', '필름Lot', '생산량', '비고', '알루미늄규격', '유리섬유규격', '필름규격'];
-  const values = headers.map(h => h === '생산량' ? '' : (b[h] || '')); // 생산량은 팝업에서 입력하지 않음. 목록에서 따로 입력.
+  const headers = prodHeaders(m);
+  const values = headers.map(h => ['생산량','생산Lot','비고'].includes(h) ? '' : (b[h] || '')); // 생산량·비고는 목록에서 즉석 입력, 생산Lot은 쓰지 않음
   try {
     const sheets = sheetsClient(req.session);
     const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.tab).properties.sheetId;
@@ -164,6 +166,29 @@ app.patch('/api/production/:machine/:row/qty', requireAuth, async (req, res) => 
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${req.params.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '생산량을 저장하지 못했습니다: ' + e.message }); }
+});
+// 비고만 즉석 입력·저장 (생산량과 같은 방식)
+app.patch('/api/production/:machine/:row/note', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  try {
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.noteCol)}${req.params.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[String(req.body.note || '')]] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '비고를 저장하지 못했습니다: ' + e.message }); }
+});
+// 이미 작성된 작업일보 수정 (생산량·비고는 목록 즉석 입력값을 유지, 생산Lot은 비움)
+app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  const b = req.body, row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < m.firstRow) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
+  if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+  try {
+    const sheets = sheetsClient(req.session);
+    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}` })).data.values?.[0] || [];
+    const headers = prodHeaders(m);
+    const values = headers.map((h, i) => h === '생산Lot' ? '' : (['생산량','비고'].includes(h) ? (cur[i] || '') : (b[h] ?? cur[i] ?? '')));
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
 app.get('/api/workdata', requireAuth, async (req, res) => {
   const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
@@ -187,6 +212,29 @@ app.post('/api/workdata', requireAuth, async (req, res) => {
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${m.workFirstRow}:${col(m.workCols)}${m.workFirstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
     res.json({ ok: true, row: m.workFirstRow });
   } catch (e) { res.status(502).json({ ok: false, error: '작업데이터를 저장하지 못했습니다: ' + e.message }); }
+});
+// 작업데이터 비고 즉석 입력 (비고는 마지막 열)
+app.patch('/api/workdata/:machine/:row/note', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  try {
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!${col(m.workCols)}${req.params.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[String(req.body.note || '')]] } });
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '비고를 저장하지 못했습니다: ' + e.message }); }
+});
+// 이미 작성된 작업데이터 수정 (비고는 즉석 입력값 유지)
+app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+  const b = req.body, row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < m.workFirstRow) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
+  if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+  try {
+    const sheets = sheetsClient(req.session);
+    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols)}${row}` })).data.values?.[0] || [];
+    const headers = ['날짜','거래처','품목','규격', ...m.workFields, '비고'];
+    const values = headers.map((h, i) => h === '비고' ? (cur[i] || '') : (b[h] ?? cur[i] ?? ''));
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
 app.get('/api/movements', requireAuth, async (req, res) => {
   const tab = req.query.type === 'out' ? '출고' : '입고';
