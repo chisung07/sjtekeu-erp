@@ -36,3 +36,12 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,se
 .neg-badge{display:inline-block;background:#fff1f1;color:var(--red);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:700;vertical-align:middle;margin-left:8px}
 .pill{border-radius:999px;padding:10px 18px}.pill.active{background:#1c2128;color:#fff;border-color:#1c2128;font-weight:700}
 th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
+
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(135deg,#141a22 0%,#1c2b3a 55%,#1971c2 130%)}
+.login-card{background:#fff;border-radius:20px;padding:44px 40px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.login-logo{width:64px;height:64px;margin:0 auto 18px;border-radius:16px;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;letter-spacing:-.02em}
+.login-card h1{font-size:30px;margin:0 0 6px;letter-spacing:-.02em}.login-sub{color:var(--blue);font-weight:700;margin:0 0 18px}
+.login-desc{color:var(--muted);line-height:1.6;margin:0 0 28px}
+.login-btn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1c2128;border:1px solid #d0d5dd;border-radius:12px;padding:15px 20px;font-size:17px;font-weight:700;text-decoration:none;min-height:56px}
+.login-btn:hover{background:#f9fafb;border-color:#98a2b3}.g-mark{font-weight:800;font-size:20px;color:#4285f4}
+.login-note{color:#98a2b3;font-size:13px;margin:18px 0 0;line-height:1.5}

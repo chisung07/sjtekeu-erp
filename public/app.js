@@ -1,4 +1,4 @@
-/* SJ테크 ERP 직원용 - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
+/* SJ테크 ERP - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
    Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다. */
 const $=s=>document.querySelector(s);
 let me=null, lists={}, state={page:'dashboard', machine:'2', tab:'prod'};
@@ -20,7 +20,13 @@ function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['�
 async function init(){
   try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
   if(!me.configured){ $('#app').innerHTML=`<div class="card"><h2>로그인이 아직 설정되지 않았습니다</h2><p>관리자가 Google OAuth 클라이언트 ID/SECRET과 BASE_URL을 설정해야 합니다. .env를 확인하세요.</p></div>`; return; }
-  if(!me.loggedIn){ $('#app').innerHTML=`<div class="card"><h2>SJ테크 ERP - 직원용</h2><p>Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p><a href="/auth/google"><button class="primary">Google 계정으로 로그인</button></a></div>`; return; }
+  if(!me.loggedIn){ $('#app').innerHTML=`<div class="login-wrap"><div class="login-card">
+    <div class="login-logo">SJ</div>
+    <h1>SJ테크 ERP</h1><p class="login-sub">생산 · 입출고 · 재고</p>
+    <p class="login-desc">현장 작업일보와 작업데이터,<br>입출고와 재고를 한곳에서 관리합니다.</p>
+    <a href="/auth/google" class="login-btn"><span class="g-mark">G</span> Google 계정으로 로그인</a>
+    <p class="login-note">회사에서 쓰는 Google 계정(@${esc(me.allowedDomain)})으로 로그인하세요.</p>
+    </div></div>`; return; }
   try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }
   render();
 }
