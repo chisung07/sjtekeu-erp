@@ -50,20 +50,19 @@ async function dashboard(){
   const month = base.slice(0,7);
   const [p2,p5,p3,inv,mi,mo,insp]=await Promise.all([
     api('/api/production?machine=2'),api('/api/production?machine=5'),api('/api/production?machine=3'),
-    api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').catch(()=>({rows:[]}))]);
+    api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').then(d=>({rows:d.rows||[]})).catch(()=>({rows:[]}))]);
   const neg=inv.items.filter(x=>x.negative);
   const num=v=>Number(String(v??'').replace(/,/g,''))||0;
   const fmt=v=>num(v).toLocaleString('ko-KR');
   const machines=[['2','2호기',p2.rows],['3','3호기',p3.rows],['5','5호기',p5.rows]];
   const card=([m,name,rows])=>{
     const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base);
-    const monthRows=rows.filter(r=>(r['날짜']||'').slice(0,7)===month);
-    const todayQty=todayRows.reduce((a,r)=>a+num(r['생산량']),0);
-    const monthQty=monthRows.reduce((a,r)=>a+num(r['생산량']),0);
     const last=rows[0]?rows[0]['날짜'].slice(0,10):'—';
-    return `<div class="dash-card"><div class="dash-label">${name}</div>
-      <div class="dash-big">${fmt(todayQty)}<span class="dash-unit">M</span></div>
-      <div class="dash-sub">마지막 기록 ${esc(last)} · 이번 달 ${fmt(monthQty)}M (${monthRows.length}건)</div></div>`;
+    return `<div class="dash-card"><div class="dash-row"><span class="dash-label">${name}</span><span class="dash-sub">마지막 기록 ${esc(last)}</span></div>
+      ${todayRows.length?`<table class="dash-table"><tr><th>거래처</th><th>제품명</th><th>규격</th><th>생산량</th></tr>
+      ${todayRows.map(r=>`<tr><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${r['생산량']?fmt(r['생산량'])+'M':'미입력'}</td></tr>`).join('')}</table>`
+      :'<div class="dash-sub" style="margin:14px 0">오늘 작업 기록이 없습니다.</div>'}
+      <a href="#" onclick="go('${m}');return false;" class="dash-link">${name} 작업일보 →</a></div>`;
   };
   const moveCard=(label,rows,page)=>{
     const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base);
@@ -72,15 +71,11 @@ async function dashboard(){
       ${todayRows.length?todayRows.map(r=>`<div class="dash-line">${esc(r['거래처'])} · ${esc(r['품목'])} ${esc(r['규격'])} · ${fmt(r['수량'])}M</div>`).join(''):`<div class="dash-sub" style="margin:14px 0">${label} 기록이 없습니다.</div>`}
       <a href="#" onclick="go('${page}');return false;" class="dash-link">${label} 등록·조회 →</a></div>`;
   };
-  const todayDetail=machines.flatMap(([m,name,rows])=>rows.filter(r=>(r['날짜']||'').slice(0,10)===base).map(r=>({name,r})));
   return `<div class="dash-head"><h2>현황판</h2><label class="dash-date">기준일 <input type="date" value="${base}" onchange="state.baseDate=this.value;render()"></label></div>
   ${neg.length?`<div class="warn">⚠ 음수 재고 ${neg.length}건&nbsp;&nbsp;${neg.map(x=>esc(x.category+' '+x.spec+' '+fmt(x.stock)+'M')).join(' · ')}&nbsp;&nbsp;<a href="#" onclick="go('inv');return false;">재고에서 확인 →</a></div>`:''}
   <h3 class="dash-sec">오늘 생산 현황</h3>
   <div class="dash-grid3">${machines.map(card).join('')}</div>
   <div class="dash-grid2">${moveCard('입고',mi.rows,'in')}${moveCard('출고',mo.rows,'out')}</div>
-  <div class="dash-card"><h3 class="dash-sec" style="margin-top:0">오늘 생산 상세</h3>
-  ${todayDetail.length?todayDetail.map(({name,r})=>`<div class="dash-line"><b>${name}</b> · ${esc(r['거래처'])} · ${esc(r['품목'])} ${esc(r['규격'])} · 생산량 ${r['생산량']?fmt(r['생산량'])+'M':'미입력'}${r['비고']?' · '+esc(r['비고']):''}</div>`).join(''):'<div class="dash-sub">생산 기록이 없습니다. 작업일보에서 등록해 주세요.</div>'}
-  </div>
   <div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">최근 설비점검</h3><a href="#" onclick="go('insp');return false;" class="dash-link" style="margin:0">전체 보기 →</a></div>
   ${insp.rows.length?insp.rows.slice(0,5).map(r=>`<div class="dash-line">${esc(r['날짜'].slice(0,10))}&nbsp;&nbsp;<b>${esc(r['설비'])}</b>&nbsp;&nbsp;${esc(r['점검항목'])}&nbsp;&nbsp;<span class="badge">${esc(r['상태'])}</span>${r['비고']?' · '+esc(r['비고']):''}</div>`).join(''):'<div class="dash-sub" style="margin-top:12px">설비점검 기록이 없습니다.</div>'}
   </div>`;
@@ -124,7 +119,7 @@ async function inventoryPage(){
   ${d.items.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function inspectionPage(){
-  const d=await api('/api/inspection');
+  const d=await api('/api/inspection'); d.rows=d.rows||[];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'].slice(0,10))}</td><td>${esc(r['설비'])}</td><td>${esc(r['점검항목'])}</td><td><span class="badge">${esc(r['상태'])}</span></td><td>${esc(r['비고'])}</td><td><button onclick="openInspForm(${r._sheetRow})">수정</button></td></tr>`};
   return `<h2>설비점검</h2><div class="toolbar"><button class="primary" onclick="openInspForm()">+ 설비점검 입력</button>${searchBox('검색: 설비, 점검항목, 상태, 날짜 등')}</div>
