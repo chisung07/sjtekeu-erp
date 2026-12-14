@@ -112,10 +112,10 @@ async function movementsPage(type){
 }
 async function inventoryPage(){
   const d=await api('/api/inventory');
-  curList={rows:d.items, rowHtml:x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td class="${x.negative?'neg':''}">${x.stock}</td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td>${x.sheetStock??x.stock}</td><td>${x.bomQty||0}</td><td class="${x.negative?'neg':''}"><b>${x.stock}</b></td></tr>`};
   return `<h2>재고</h2>${d.negativeCount?`<div class="warn">음수 재고 ${d.negativeCount}건 — 실물 확인이 필요합니다.</div>`:''}
   <div class="toolbar">${searchBox('검색: 구분, 규격 등')}</div>
-  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>시트재고</th><th>BOM차감</th><th>재고</th></tr></thead><tbody id="tbody">
   ${d.items.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function inspectionPage(){
@@ -170,7 +170,7 @@ window.openProdForm=(m,row)=>{
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/production/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
-window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); alert('생산량을 저장했습니다.'); }catch(err){ alert(err.message); } };
+window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ const r=await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); alert(r.bom&&r.bom.length?'생산량을 저장하고 자재 재고에서 차감했습니다: '+r.bom.map(x=>x.category+' '+x.spec+' '+x.qty+'M').join(', '):'생산량을 저장했습니다. (자재 규격이 없어 차감 없음)'); }catch(err){ alert(err.message); } };
 window.saveNote=async(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value; const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`; try{ await api(path,{method:'PATCH', body:JSON.stringify({note:v})}); alert('비고를 저장했습니다.'); }catch(err){ alert(err.message); } };
 window.openWorkForm=(m, pre, row)=>{
   const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
