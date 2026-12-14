@@ -75,7 +75,7 @@ app.get('/auth/google', (req, res) => {
   if (!configured()) return res.status(503).send('Google 로그인이 아직 설정되지 않았습니다. 관리자가 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / BASE_URL을 설정해야 합니다.');
   const state = crypto.randomBytes(16).toString('hex');
   const url = oauthClient().generateAuthUrl({
-    access_type: 'offline', prompt: 'select_account', state,
+    access_type: 'offline', prompt: 'consent select_account', state, // consent를 넣어야 매번 refresh token을 받아 1시간 뒤에도 로그인이 유지됨
     scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/spreadsheets'],
     // hd는 Google Workspace 도메인일 때만 힌트로 쓴다. gmail.com에는 hd를 넣지 않는다.
     ...(ALLOWED_DOMAINS.length === 1 && ALLOWED_DOMAINS[0] !== 'gmail.com' ? { hd: ALLOWED_DOMAINS[0] } : {}),
