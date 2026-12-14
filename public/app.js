@@ -24,11 +24,9 @@ async function init(){
     <div class="login-wave wave1"></div><div class="login-wave wave2"></div>
     <div class="login-card">
     <img class="login-logo-img" src="/logo.png" alt="SJ테크">
-    <div class="login-brand">SJ테크 ERP</div>
-    <h1>SJ테크 ERP</h1>
     <p class="login-desc">Google 계정(@${esc(me.allowedDomain)})으로 로그인해야 사용할 수 있습니다.</p>
     <a href="/auth/google" class="login-btn"><span class="g-mark">G</span> Google 계정으로 로그인</a>
-    <div class="login-info">ⓘ&nbsp; 승인된 Google 계정만 접속 가능합니다.<br>로그인 문의: 관리자</div>
+    <div class="login-info">ⓘ&nbsp; 승인된 Google 계정만 접속 가능합니다.<br>로그인 문의: 관리자(lcs@sjthn.com)</div>
     <p class="login-copy">© SJ테크. All rights reserved.</p>
     </div></div>`; return; }
   try{ const l=await api('/api/lists'); lists=l.lists; if(l.warning) alert(l.warning); }catch(e){ alert('입력목록을 불러오지 못했습니다: '+e.message); lists={}; }

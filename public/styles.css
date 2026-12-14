@@ -75,12 +75,12 @@ td input,td button{min-height:32px;padding:4px 10px}
 .wave1{width:130vw;height:55vh;left:-30vw;top:38%;background:linear-gradient(90deg,rgba(140,170,255,.0),rgba(170,200,255,.75),rgba(240,220,255,.9),rgba(140,200,255,.0));transform:rotate(-8deg);border-radius:45% 55% 60% 40%}
 .wave2{width:120vw;height:45vh;right:-35vw;top:-12%;background:linear-gradient(90deg,rgba(160,210,255,.0),rgba(200,225,255,.8),rgba(255,235,200,.75),rgba(160,210,255,.0));transform:rotate(10deg);border-radius:55% 45% 40% 60%}
 .login-card{position:relative;z-index:1;background:rgba(255,255,255,.72);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(255,255,255,.65);border-radius:24px;padding:42px 40px 30px;width:100%;max-width:460px;text-align:center;box-shadow:0 30px 70px rgba(0,10,40,.45)}
-.login-logo-img{width:230px;max-width:75%;height:auto;margin:0 auto 10px;display:block}
+.login-logo-img{width:170px;max-width:75%;height:auto;margin:0 auto 10px;display:block}
 .login-brand{font-weight:800;font-size:18px;color:#1c2128;margin-bottom:26px}
 .login-card h1{font-size:32px;margin:0 0 12px;letter-spacing:-.02em;color:#101828}
-.login-desc{color:#475467;line-height:1.6;margin:0 0 26px;font-size:15px}
+.login-desc{color:#475467;line-height:1.5;margin:14px 0 24px;font-size:14px;white-space:nowrap}
 .login-btn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1c2128;border:1px solid rgba(208,213,221,.9);border-radius:14px;padding:15px 20px;font-size:17px;font-weight:700;text-decoration:none;min-height:56px;box-shadow:0 6px 18px rgba(16,24,40,.10)}
 .login-btn:hover{background:#f9fafb}.g-mark{font-weight:800;font-size:20px;color:#4285f4}
 .login-info{margin-top:20px;background:rgba(255,255,255,.65);border:1px solid rgba(255,255,255,.8);border-radius:14px;padding:14px 16px;color:#475467;font-size:14px;line-height:1.6;text-align:left}
 .login-copy{color:#667085;font-size:13px;margin:22px 0 0}
-@media(max-width:560px){.login-card{padding:32px 22px 24px}.login-card h1{font-size:27px}}
+@media(max-width:560px){.login-card{padding:32px 18px 24px}.login-desc{font-size:12.5px}}
