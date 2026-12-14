@@ -10,16 +10,7 @@ if(localStorage.getItem('dark')==='1') document.body.classList.add('dark');
 window.toggleDark=()=>{ const on=document.body.classList.toggle('dark'); localStorage.setItem('dark',on?'1':'0'); render(); };
 function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
 let curRows={}, curList={rows:[], rowHtml:null};
-window.downloadExcel=()=>{
-  const rows=curList.filtered||curList.rows;
-  if(!rows.length){ alert('내려받을 기록이 없습니다.'); return; }
-  const keys=Object.keys(rows[0]).filter(k=>!k.startsWith('_'));
-  const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\n');
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  a.download='SJ테크ERP-'+today()+'.csv'; a.click(); URL.revokeObjectURL(a.href);
-};
-function searchBox(ph){ return `<button onclick="downloadExcel()">엑셀 다운로드</button><span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
+function searchBox(ph){ return `<span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
 window.onSearch=q=>{
   q=String(q||'').trim().toLowerCase();
   const rows=q?curList.rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q)):curList.rows;
@@ -143,7 +134,7 @@ async function inventoryPage(){
   return `<div class="dash-head"><h2>재고 ${d.negativeCount?`<span class="neg-badge">음수 재고 ${d.negativeCount}건</span>`:''}</h2></div>
   <p style="color:#667085">현재고 = 시트 재고 - 생산에 쓴 자재 차감(BOM)입니다. 생산량을 저장하면 자재 규격 재고에서 자동으로 차감됩니다.</p>
   <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
-  <button onclick="downloadExcel()">엑셀 다운로드</button><span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
+  <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
   <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량(사용)</th><th class="num">자재재고</th><th class="num">조정값</th><th class="num">BOM차감</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
