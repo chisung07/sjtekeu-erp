@@ -438,6 +438,43 @@ app.patch('/api/inventory/adjust', requireAuth, async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '조정값을 저장하지 못했습니다: ' + e.message }); }
 });
+// ---- 삭제 ----
+async function deleteSheetRow(sess, tab, row) {
+  const sheets = sheetsClient(sess);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
+  const sh = meta.data.sheets.find(x => x.properties.title === tab);
+  if (!sh) throw new Error(tab + ' 탭을 찾지 못했습니다.');
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ deleteDimension: { range: { sheetId: sh.properties.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] } });
+}
+app.delete('/api/production/:machine/:row', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine], row = Number(req.params.row);
+  if (!m || !Number.isInteger(row) || row < m.firstRow) return res.status(400).json({ ok: false, error: '삭제할 행이 올바르지 않습니다.' });
+  try {
+    const { obj } = await readProdRow(req.session, m, row);
+    const qty = Number(String(obj['생산량'] || '').replace(/,/g, '')) || 0;
+    await deleteSheetRow(req.session, m.tab, row);
+    if (qty) await bomLog(req.session, m.tab, row, bomMaterials(m, obj), -qty, '작업일보 삭제 - 차감 되돌림');
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
+  const m = MACHINES[req.params.machine], row = Number(req.params.row);
+  if (!m || !Number.isInteger(row) || row < m.workFirstRow) return res.status(400).json({ ok: false, error: '삭제할 행이 올바르지 않습니다.' });
+  try { await deleteSheetRow(req.session, m.workTab, row); res.json({ ok: true }); }
+  catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/movements/:type/:row', requireAuth, async (req, res) => {
+  const tab = req.params.type === 'out' ? '출고' : '입고', row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < 3) return res.status(400).json({ ok: false, error: '삭제할 행이 올바르지 않습니다.' });
+  try { await deleteSheetRow(req.session, tab, row); res.json({ ok: true }); }
+  catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/inspection/:row', requireAuth, async (req, res) => {
+  const row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '삭제할 행이 올바르지 않습니다.' });
+  try { await deleteSheetRow(req.session, '설비점검', row); res.json({ ok: true }); }
+  catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 if (require.main === module) app.listen(PORT, () => console.log(`SJ테크 ERP listening on ${PORT} (configured=${configured()}, domain=${ALLOWED_DOMAIN})`));
