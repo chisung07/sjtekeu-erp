@@ -73,3 +73,5 @@ th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
   .master-add{flex-direction:column}
   button,input,select,textarea{min-height:42px}
 }
+
+.cell-sub{color:var(--muted);font-size:12px;margin-top:2px}
