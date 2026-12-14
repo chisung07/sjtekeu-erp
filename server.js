@@ -30,9 +30,24 @@ if (SHEET_ID === ORIGINAL_SHEET_ID) throw new Error('원본 26작업일보 시�
 
 const seed = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'seed.json'), 'utf8'));
 
-// ---- 세션 (메모리, 단일 인스턴스용. 다중 인스턴스 배포 시 Redis 등 외부 세션 저장소로 교체 필요) ----
-const sessions = new Map(); // sid -> {email, name, accessToken, refreshToken, expiresAt}
-function sign(v) { return crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('hex').slice(0, 16); }
+// ---- 세션 (무상태 암호화 쿠키) ----
+// Vercel 서버리스는 요청마다 다른 인스턴스가 응답할 수 있어 메모리 세션은 로그인이 풀린다.
+// 그래서 세션 내용을 SESSION_SECRET으로 암호화해 쿠키에 담는다. 어느 인스턴스든 같은 쿠키를 읽을 수 있다.
+const SESSION_KEY = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+function encryptSession(obj) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', SESSION_KEY, iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(obj), 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), enc].map(b => b.toString('base64url')).join('.');
+}
+function decryptSession(v) {
+  try {
+    const [iv, tag, enc] = String(v).split('.').map(x => Buffer.from(x, 'base64url'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', SESSION_KEY, iv);
+    decipher.setAuthTag(tag);
+    return JSON.parse(Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8'));
+  } catch { return null; }
+}
 function parseCookies(req) {
   const out = {};
   (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); });
@@ -40,10 +55,9 @@ function parseCookies(req) {
 }
 function getSession(req) {
   const c = parseCookies(req); if (!c.erp_sid) return null;
-  const [sid, sig] = c.erp_sid.split('.'); if (!sid || sign(sid) !== sig) return null;
-  const s = sessions.get(sid); if (!s) return null;
-  if (s.expiresAt && Date.now() > s.expiresAt + 3600e3) { /* access token 만료 - refresh는 아래에서 처리 */ }
-  return s;
+  const s = decryptSession(c.erp_sid);
+  if (!s || !s.email || !s.accessToken) return null;
+  return s; // access token이 만료돼도 refreshToken으로 googleapis가 자동 갱신한다
 }
 function requireAuth(req, res, next) {
   const s = getSession(req);
@@ -82,14 +96,12 @@ app.get('/auth/google/callback', async (req, res) => {
     if (!p.email_verified || !ALLOWED_DOMAINS.includes(domain)) {
       return res.status(403).send(`허용되지 않은 계정입니다 (${email}). Google 계정(@${ALLOWED_DOMAINS.join(', @')})으로 로그인해야 합니다.`);
     }
-    const sid = crypto.randomBytes(24).toString('hex');
-    sessions.set(sid, { email, name: p.name || email, accessToken: tokens.access_token, refreshToken: tokens.refresh_token || null, expiresAt: tokens.expiry_date || null });
-    res.setHeader('Set-Cookie', `erp_sid=${sid}.${sign(sid)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400${BASE_URL ? '; Secure' : ''}`);
+    const cookie = encryptSession({ email, name: p.name || email, accessToken: tokens.access_token, refreshToken: tokens.refresh_token || null, expiresAt: tokens.expiry_date || null });
+    res.setHeader('Set-Cookie', `erp_sid=${cookie}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 86400}${BASE_URL ? '; Secure' : ''}`);
     res.redirect('/');
   } catch (e) { console.error(e); res.status(500).send('로그인 처리 중 오류가 발생했습니다: ' + e.message); }
 });
 app.get('/auth/logout', (req, res) => {
-  const c = parseCookies(req); if (c.erp_sid) sessions.delete(c.erp_sid.split('.')[0]);
   res.setHeader('Set-Cookie', 'erp_sid=; HttpOnly; Path=/; Max-Age=0');
   res.redirect('/');
 });
