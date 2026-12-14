@@ -26,3 +26,9 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,se
 .badge{display:inline-block;background:#eef2f7;color:#344054;border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600}
 
 .dash-table{width:100%;min-width:0;margin:10px 0 4px;font-size:14px}.dash-table th,.dash-table td{padding:7px 6px;white-space:normal}
+
+.master-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.master-card{display:flex;flex-direction:column}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;flex:1}.chip{display:inline-flex;align-items:center;gap:6px;background:#eef2f7;border-radius:999px;padding:7px 8px 7px 14px;font-size:15px}
+.chip-x{border:0;background:transparent;padding:0 4px;min-height:0;color:#667085;font-size:16px;line-height:1}.chip-x:hover{color:var(--red)}
+.master-add{display:flex;gap:8px}.master-add input{flex:1;min-width:0}.master-add button{flex-shrink:0}
+@media(max-width:1100px){.master-grid{grid-template-columns:1fr 1fr}}@media(max-width:700px){.master-grid{grid-template-columns:1fr}}

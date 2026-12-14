@@ -140,12 +140,23 @@ window.openInspForm=row=>{
 };
 window.submitInsp=async(e,row)=>{ e.preventDefault(); const b=formData(e.target); try{ if(row) await api(`/api/inspection/${row}`,{method:'PUT',body:JSON.stringify(b)}); else await api('/api/inspection',{method:'POST',body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 function masterPage(){
-  const sec=(t,k)=>`<div class="card"><h3>${t}</h3><p>${(lists[k]||[]).map(esc).join(', ')||'—'}</p></div>`;
-  return `<h2>기준정보</h2><p>입력목록 탭에서 읽어온 목록입니다. 시트 입력목록에서 직접 추가·삭제하면 팝업에도 반영됩니다.</p>
-  ${sec('거래처','거래처')}${sec('품목','품목')}${sec('제품 규격','제품규격')}
-  ${sec('알루미늄 거래처 (알루미늄2 공용)','알루미늄거래처')}${sec('유리섬유 거래처','유리섬유거래처')}${sec('필름 거래처','필름거래처')}${sec('필름2 거래처 (3호기만)','필름2거래처')}
-  ${sec('알루미늄 규격','알루미늄규격')}${sec('유리섬유 규격','유리섬유규격')}${sec('필름 규격','필름규격')}${sec('필름2 규격','필름2규격')}`;
+  const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['필름2 거래처','필름2거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['필름2 규격','필름2규격']];
+  const card=([title,key])=>{ const arr=lists[key]||[]; return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
+    <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
+    <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
+  return `<h2>기준정보</h2><p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2 거래처·규격은 알루미늄 목록을 함께 씁니다.</p>
+  <div class="master-grid">${secs.map(card).join('')}</div>`;
 }
+async function reloadLists(){ try{ const l=await api('/api/lists'); lists=l.lists; }catch(e){} render(); }
+window.addListItem=async key=>{
+  const input=document.getElementById('add-'+key), value=input.value.trim();
+  if(!value){ alert('새 항목을 입력하세요.'); return; }
+  try{ await api('/api/lists',{method:'POST',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
+};
+window.deleteListItem=async (key,value)=>{
+  if(!confirm(value+' 항목을 삭제할까요?')) return;
+  try{ await api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
+};
 async function monthlyPage(){
   const all=[]; for(const m of ['2','5','3']){ const d=await api(`/api/production?machine=${m}`); d.rows.forEach(r=>all.push({m, date:r['날짜'], qty:Number(r['생산량'])||0})); }
   const by={}; all.forEach(r=>{ const k=(r.date||'').slice(0,7); if(!k) return; by[k]=by[k]||{count:0,qty:0}; by[k].count++; by[k].qty+=r.qty; });
