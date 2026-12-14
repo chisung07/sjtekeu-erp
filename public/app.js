@@ -25,7 +25,7 @@ async function init(){
   render();
 }
 function menu(){
-  const items=[['dashboard','▦','현황판'],['2','⚙','2호기'],['5','⚙','5호기'],['3','⚙','3호기'],['in','↓','입고'],['out','↑','출고'],['inv','▤','재고'],['insp','⚒','설비점검'],['master','≡','기준정보'],['monthly','▥','월별 통계']];
+  const items=[['dashboard','▦','현황판'],['2','⚙','2호기'],['5','⚙','5호기'],['3','⚙','3호기'],['in','↓','입고'],['out','↑','출고'],['inv','▤','재고'],['insp','⚒','설비점검'],['master','≡','기준정보']];
   return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div class="side-sub">생산 · 입출고 · 재고</div>
   ${items.map(([k,icon,v],i)=>`${i===4?'<div class="side-div"></div>':''}<button class="${state.page===k?'active':''}" onclick="go('${k}')"><span class="side-icon">${icon}</span>${v}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
@@ -43,7 +43,6 @@ async function render(){
     else if(state.page==='inv'){ main.innerHTML=await inventoryPage(); }
     else if(state.page==='insp'){ main.innerHTML=await inspectionPage(); }
     else if(state.page==='master'){ main.innerHTML=masterPage(); }
-    else if(state.page==='monthly'){ main.innerHTML=await monthlyPage(); }
   }catch(e){ main.innerHTML=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
 }
 async function dashboard(){
@@ -113,12 +112,36 @@ async function movementsPage(type){
 }
 async function inventoryPage(){
   const d=await api('/api/inventory');
-  curList={rows:d.items, rowHtml:x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td>${x.sheetStock??x.stock}</td><td>${x.bomQty||0}</td><td class="${x.negative?'neg':''}"><b>${x.stock}</b></td></tr>`};
-  return `<h2>재고</h2>${d.negativeCount?`<div class="warn">음수 재고 ${d.negativeCount}건 — 실물 확인이 필요합니다.</div>`:''}
-  <div class="toolbar">${searchBox('검색: 구분, 규격 등')}</div>
-  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>시트재고</th><th>BOM차감</th><th>재고</th></tr></thead><tbody id="tbody">
-  ${d.items.map(curList.rowHtml).join('')}</tbody></table></div>`;
+  const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
+  curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.negative?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num">${fmt(x.baseQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num ${x.negative?'neg':''}"><b>${fmt(x.stock)}M</b></td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  const filter=state.invFilter||'전체';
+  const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
+  return `<div class="dash-head"><h2>재고 ${d.negativeCount?`<span class="neg-badge">음수 재고 ${d.negativeCount}건</span>`:''}</h2></div>
+  <p style="color:#667085">현재고 = 시트 재고 - 생산에 쓴 자재 차감(BOM)입니다. 생산량을 저장하면 자재 규격 재고에서 자동으로 차감됩니다.</p>
+  <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
+  <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량(사용)</th><th class="num">자재재고</th><th class="num">조정값</th><th class="num">BOM차감</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
+  ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
+window.setInvFilter=f=>{ state.invFilter=f; render(); };
+window.onInvSearch=q=>{
+  q=String(q||'').trim().toLowerCase();
+  const filter=state.invFilter||'전체';
+  let rows=filter==='전체'?curList.rows:curList.rows.filter(x=>x.category===filter);
+  if(q) rows=rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q));
+  const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
+  const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
+};
+window.openAdjust=(category,spec)=>{
+  const x=curRows[category+'|'+spec]||{};
+  openModal(`<h3>재고 조정</h3><p>${esc(category)} · <b>${esc(spec)}</b> · 현재고 ${esc(x.stock)}M</p>
+  <form onsubmit="return submitAdjust(event,'${esc(category)}',${x._sheetRow})">
+  <label>조정값 (시트 재고 탭 조정값)</label><input type="number" name="adjust" value="${esc(x.adjustQty)}">
+  <p style="color:#667085">조정값을 바꾸면 시트 재고와 현재고가 함께 바뀝니다.</p>
+  <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.submitAdjust=async(e,category,row)=>{ e.preventDefault(); const b=formData(e.target); try{ await api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,row,adjust:b.adjust})}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 async function inspectionPage(){
   const d=await api('/api/inspection'); d.rows=d.rows||[];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
@@ -157,12 +180,6 @@ window.deleteListItem=async (key,value)=>{
   if(!confirm(value+' 항목을 삭제할까요?')) return;
   try{ await api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
 };
-async function monthlyPage(){
-  const all=[]; for(const m of ['2','5','3']){ const d=await api(`/api/production?machine=${m}`); d.rows.forEach(r=>all.push({m, date:r['날짜'], qty:Number(r['생산량'])||0})); }
-  const by={}; all.forEach(r=>{ const k=(r.date||'').slice(0,7); if(!k) return; by[k]=by[k]||{count:0,qty:0}; by[k].count++; by[k].qty+=r.qty; });
-  return `<h2>월별 통계</h2><div class="card table-wrap"><table><tr><th>월</th><th>건수</th><th>생산량 합계(M)</th></tr>
-  ${Object.keys(by).sort().reverse().map(k=>`<tr><td>${k}</td><td>${by[k].count}</td><td>${by[k].qty}</td></tr>`).join('')}</table></div>`;
-}
 // ---- 폼 ----
 function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="box">${html}</div></div>`; }
 function closeModal(){ $('#modal').innerHTML=''; }
