@@ -111,9 +111,10 @@ async function workPage(m){
 async function movementsPage(type){
   const d=await api(`/api/movements?type=${type}`);
   const label=type==='in'?'입고':'출고';
-  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td></tr>`};
+  curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
+  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button></td></tr>`};
   return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
-  <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function inventoryPage(){
@@ -217,13 +218,13 @@ window.openWorkForm=(m, pre, row)=>{
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitWork=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/workdata/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
-window.openMoveForm=t=>{
-  const label=t==='in'?'입고':'출고';
-  openModal(`<h3>${label} 입력</h3><form onsubmit="return submitMove(event,'${t}')">
-  <label>날짜</label><input type="date" name="날짜" value="${today()}" required>
-  ${dl('거래처', lists['거래처']||[], '거래처')}${dl('품목', lists['품목']||[], '품목')}${dl('규격', lists['제품규격']||[], '규격')}
-  <label>수량(M)</label><input type="number" name="수량" required><label>비고</label><input name="비고">
-  <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+window.openMoveForm=(t,row)=>{
+  const label=t==='in'?'입고':'출고', r=row?curRows[row]||{}:{}, edit=!!row;
+  openModal(`<h3>${label} ${edit?'수정':'입력'}</h3><form onsubmit="return submitMove(event,'${t}',${row||'null'})">
+  <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
+  ${dl('거래처', lists['거래처']||[], '거래처', r['거래처'])}${dl('품목', lists['품목']||[], '품목', r['품목'])}${dl('규격', lists['제품규격']||[], '규격', r['규격'])}
+  <label>수량(M)</label><input type="number" name="수량" value="${esc(r['수량'])}" required><label>비고</label><input name="비고" value="${esc(r['비고'])}">
+  <button class="primary" type="submit">${edit?'수정 저장':'저장'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitMove=async(e,t)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)}; try{ await api('/api/movements',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitMove=async(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)}; try{ if(row) await api(`/api/movements/${t}/${row}`,{method:'PUT',body:JSON.stringify(b)}); else await api('/api/movements',{method:'POST',body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 init();

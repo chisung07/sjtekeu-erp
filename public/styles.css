@@ -45,3 +45,31 @@ th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
 .login-btn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1c2128;border:1px solid #d0d5dd;border-radius:12px;padding:15px 20px;font-size:17px;font-weight:700;text-decoration:none;min-height:56px}
 .login-btn:hover{background:#f9fafb;border-color:#98a2b3}.g-mark{font-weight:800;font-size:20px;color:#4285f4}
 .login-note{color:#98a2b3;font-size:13px;margin:18px 0 0;line-height:1.5}
+
+/* 반응형: 태블릿·폰에서는 메뉴가 위로, 표는 좌우 스크롤, 카드는 한 줄씩 */
+@media(max-width:1024px){
+  .dash-grid3{grid-template-columns:1fr 1fr}
+}
+@media(max-width:900px){
+  .layout{flex-direction:column}
+  .sidebar{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;padding:14px 12px;gap:4px}
+  .sidebar h1{font-size:18px;margin:0 10px 0 4px}.side-sub{margin:0 12px 0 0}
+  .sidebar button{width:auto;padding:8px 12px;font-size:15px}
+  .side-icon{display:none}.side-div{display:none}
+  .side-user{margin:0 0 0 auto;padding:0;border:0;display:flex;align-items:center;gap:10px}
+  .side-email{display:none}.side-user button{width:auto}
+  .main{padding:14px}
+  .dash-grid3,.dash-grid2{grid-template-columns:1fr}
+  .search{flex:1 1 100%}.search input{width:100%;max-width:none}
+  .toolbar{gap:6px}
+  .table-wrap{max-height:calc(100vh - 260px)}
+  .modal{padding:10px}.modal .box{padding:16px}
+  .login-card{padding:32px 22px}
+}
+@media(max-width:560px){
+  body{font-size:15px}
+  .sidebar button{padding:7px 9px;font-size:14px}
+  .dash-big{font-size:34px}
+  .master-add{flex-direction:column}
+  button,input,select,textarea{min-height:42px}
+}
