@@ -6,12 +6,24 @@ const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더
 async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt}); const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'})); if(r.status===401 && p!=='/api/me'){ location.href='/auth/google'; throw new Error('로그인 화면으로 이동합니다.'); } if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function today(){ return new Date().toISOString().slice(0,10); }
+if(localStorage.getItem('dark')==='1') document.body.classList.add('dark');
+window.toggleDark=()=>{ const on=document.body.classList.toggle('dark'); localStorage.setItem('dark',on?'1':'0'); render(); };
 function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
 let curRows={}, curList={rows:[], rowHtml:null};
-function searchBox(ph){ return `<span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
+window.downloadExcel=()=>{
+  const rows=curList.filtered||curList.rows;
+  if(!rows.length){ alert('내려받을 기록이 없습니다.'); return; }
+  const keys=Object.keys(rows[0]).filter(k=>!k.startsWith('_'));
+  const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download='SJ테크ERP-'+today()+'.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+function searchBox(ph){ return `<button onclick="downloadExcel()">엑셀 다운로드</button><span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
 window.onSearch=q=>{
   q=String(q||'').trim().toLowerCase();
   const rows=q?curList.rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q)):curList.rows;
+  curList.filtered=rows;
   const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.slice(0,100).map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
   const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
 };
@@ -38,6 +50,7 @@ function menu(){
   return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div class="side-sub">생산 · 입출고 · 재고</div>
   ${items.map(([k,icon,v],i)=>`${i===4?'<div class="side-div"></div>':''}<button class="${state.page===k?'active':''}" onclick="go('${k}')"><span class="side-icon">${icon}</span>${v}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
+  <button onclick="toggleDark()">${document.body.classList.contains('dark')?'☀ 밝은 모드':'☾ 다크 모드'}</button>
   <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
 }
 function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
@@ -96,9 +109,9 @@ async function machinePage(){
   const d=await api(`/api/production?machine=${m}`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
-  <div class="card table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
   <p>최근 100건만 표시합니다. 검색하면 전체 기록에서 찾습니다.</p></div>`;
 }
@@ -106,7 +119,7 @@ window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
@@ -115,7 +128,7 @@ async function movementsPage(type){
   const d=await api(`/api/movements?type=${type}`);
   const label=type==='in'?'입고':'출고';
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
@@ -130,7 +143,7 @@ async function inventoryPage(){
   return `<div class="dash-head"><h2>재고 ${d.negativeCount?`<span class="neg-badge">음수 재고 ${d.negativeCount}건</span>`:''}</h2></div>
   <p style="color:#667085">현재고 = 시트 재고 - 생산에 쓴 자재 차감(BOM)입니다. 생산량을 저장하면 자재 규격 재고에서 자동으로 차감됩니다.</p>
   <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
-  <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
+  <button onclick="downloadExcel()">엑셀 다운로드</button><span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
   <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량(사용)</th><th class="num">자재재고</th><th class="num">조정값</th><th class="num">BOM차감</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
@@ -140,6 +153,7 @@ window.onInvSearch=q=>{
   const filter=state.invFilter||'전체';
   let rows=filter==='전체'?curList.rows:curList.rows.filter(x=>x.category===filter);
   if(q) rows=rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q));
+  curList.filtered=rows;
   const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
   const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
 };
@@ -155,7 +169,7 @@ window.submitAdjust=async(e,category,row)=>{ e.preventDefault(); const b=formDat
 async function inspectionPage(){
   const d=await api('/api/inspection'); d.rows=d.rows||[];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr><td>${esc(r['날짜'].slice(0,10))}</td><td>${esc(r['설비'])}</td><td>${esc(r['점검항목'])}</td><td><span class="badge">${esc(r['상태'])}</span></td><td>${esc(r['비고'])}</td><td><button onclick="openInspForm(${r._sheetRow})">수정</button></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${esc(r['날짜'].slice(0,10))}</td><td>${esc(r['설비'])}</td><td>${esc(r['점검항목'])}</td><td><span class="badge">${esc(r['상태'])}</span></td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openInspForm(${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/inspection/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>설비점검</h2><div class="toolbar"><button class="primary" onclick="openInspForm()">+ 설비점검 입력</button>${searchBox('검색: 설비, 점검항목, 상태, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>날짜</th><th>설비</th><th>점검항목</th><th>상태</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')||'<tr><td>기록이 없습니다.</td></tr>'}</tbody></table></div>`;
@@ -195,10 +209,10 @@ function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="
 function closeModal(){ $('#modal').innerHTML=''; }
 window.closeModal=closeModal;
 function formData(form){ const o={}; new FormData(form).forEach((v,k)=>o[k]=String(v).trim()); return o; }
-window.openProdForm=(m,row)=>{
-  const L=lists, film2 = m==='3', r=row?curRows[row]||{}:{}, edit=!!row;
+window.openProdForm=(m,row,copy)=>{
+  const L=lists, film2 = m==='3', src=row?curRows[row]||{}:{}, r=copy?{...src,'날짜':today()}:src, edit=!!row&&!copy;
   const filmName = film2?'필름1':'필름';
-  openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${row||'null'})">
+  openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${edit?row:'null'})">
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
   ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처', r['알루미늄거래처'])}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격', r['알루미늄규격'])}<label>알루미늄 Lot</label><input name="알루미늄Lot" value="${esc(r['알루미늄Lot'])}">
@@ -221,13 +235,19 @@ window.openWorkForm=(m, pre, row)=>{
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitWork=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/workdata/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
-window.openMoveForm=(t,row)=>{
-  const label=t==='in'?'입고':'출고', r=row?curRows[row]||{}:{}, edit=!!row;
-  openModal(`<h3>${label} ${edit?'수정':'입력'}</h3><form onsubmit="return submitMove(event,'${t}',${row||'null'})">
+window.openMoveForm=(t,row,copy)=>{
+  const label=t==='in'?'입고':'출고', src=row?curRows[row]||{}:{}, r=copy?{...src,'날짜':today()}:src, edit=!!row&&!copy;
+  openModal(`<h3>${label} ${edit?'수정':'입력'}</h3><form onsubmit="return submitMove(event,'${t}',${edit?row:'null'})">
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', lists['거래처']||[], '거래처', r['거래처'])}${dl('품목', lists['품목']||[], '품목', r['품목'])}${dl('규격', lists['제품규격']||[], '규격', r['규격'])}
   <label>수량(M)</label><input type="number" name="수량" value="${esc(r['수량'])}" required><label>비고</label><input name="비고" value="${esc(r['비고'])}">
   <button class="primary" type="submit">${edit?'수정 저장':'저장'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitMove=async(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)}; try{ if(row) await api(`/api/movements/${t}/${row}`,{method:'PUT',body:JSON.stringify(b)}); else await api('/api/movements',{method:'POST',body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.copyProd=(m,row)=>openProdForm(m,row,true);
+window.copyMove=(t,row)=>openMoveForm(t,row,true);
+window.deleteRow=async path=>{
+  if(!confirm('이 기록을 삭제할까요? 시트에서도 지워집니다.')) return;
+  try{ await api(path,{method:'DELETE'}); render(); }catch(err){ alert(err.message); }
+};
 init();
