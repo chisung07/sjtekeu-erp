@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s);
 let me=null, lists={}, state={page:'dashboard', machine:'2', tab:'prod'};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
-async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt}); const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
+async function api(p, opt){ const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt}); const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'})); if(r.status===401 && p!=='/api/me'){ location.href='/auth/google'; throw new Error('로그인 화면으로 이동합니다.'); } if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function today(){ return new Date().toISOString().slice(0,10); }
 function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
