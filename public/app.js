@@ -53,7 +53,7 @@ async function machinePage(){
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   return `<h2>${name}</h2><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div>
   <button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>
-  <div class="card"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (따로 입력)</th><th>비고</th></tr>
+  <div class="card table-wrap"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (따로 입력)</th><th>비고</th></tr>
   ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${esc(r['비고'])}${m==='5'?' · 생산Lot: '+esc(r['생산Lot']||''):''}</td></tr>`).join('')}</table>
   <p>최근 100건만 표시합니다. 전체는 시트에서 확인하세요.</p></div>`;
 }
@@ -62,20 +62,20 @@ async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
   return `<h2>${name}</h2><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>
   <button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>
-  <div class="card"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고</th></tr>
+  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고</th></tr>
   ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
 }
 async function movementsPage(type){
   const d=await api(`/api/movements?type=${type}`);
   const label=type==='in'?'입고':'출고';
   return `<h2>${label}</h2><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>
-  <div class="card"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr>
+  <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th></tr>
   ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
 }
 async function inventoryPage(){
   const d=await api('/api/inventory');
   return `<h2>재고</h2>${d.negativeCount?`<div class="warn">음수 재고 ${d.negativeCount}건 — 실물 확인이 필요합니다.</div>`:''}
-  <div class="card"><table><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr>
+  <div class="card table-wrap"><table><tr><th>구분</th><th>규격</th><th>입고량</th><th>출고량</th><th>재고</th></tr>
   ${d.items.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.spec)}</td><td>${esc(x.inQty)}</td><td>${esc(x.outQty)}</td><td class="${x.negative?'neg':''}">${x.stock}</td></tr>`).join('')}</table></div>`;
 }
 function masterPage(){
@@ -88,7 +88,7 @@ function masterPage(){
 async function monthlyPage(){
   const all=[]; for(const m of ['2','5','3']){ const d=await api(`/api/production?machine=${m}`); d.rows.forEach(r=>all.push({m, date:r['날짜'], qty:Number(r['생산량'])||0})); }
   const by={}; all.forEach(r=>{ const k=(r.date||'').slice(0,7); if(!k) return; by[k]=by[k]||{count:0,qty:0}; by[k].count++; by[k].qty+=r.qty; });
-  return `<h2>월별 통계</h2><div class="card"><table><tr><th>월</th><th>건수</th><th>생산량 합계(M)</th></tr>
+  return `<h2>월별 통계</h2><div class="card table-wrap"><table><tr><th>월</th><th>건수</th><th>생산량 합계(M)</th></tr>
   ${Object.keys(by).sort().reverse().map(k=>`<tr><td>${k}</td><td>${by[k].count}</td><td>${by[k].qty}</td></tr>`).join('')}</table></div>`;
 }
 // ---- 폼 ----
