@@ -25,10 +25,11 @@ async function init(){
   render();
 }
 function menu(){
-  const items=[['dashboard','현황판'],['2','2호기'],['5','5호기'],['3','3호기'],['in','입고'],['out','출고'],['inv','재고'],['insp','설비점검'],['master','기준정보'],['monthly','월별 통계']];
-  return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div>${esc(me.name||me.email)}</div><div style="color:#98a2b3;font-size:13px;margin-bottom:12px">${esc(me.email)}</div>
-  ${items.map(([k,v])=>`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${v}</button>`).join('')}
-  <a href="/auth/logout"><button>로그아웃</button></a></aside>`;
+  const items=[['dashboard','▦','현황판'],['2','⚙','2호기'],['5','⚙','5호기'],['3','⚙','3호기'],['in','↓','입고'],['out','↑','출고'],['inv','▤','재고'],['insp','⚒','설비점검'],['master','≡','기준정보'],['monthly','▥','월별 통계']];
+  return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div class="side-sub">생산 · 입출고 · 재고</div>
+  ${items.map(([k,icon,v],i)=>`${i===4?'<div class="side-div"></div>':''}<button class="${state.page===k?'active':''}" onclick="go('${k}')"><span class="side-icon">${icon}</span>${v}</button>`).join('')}
+  <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
+  <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
 }
 function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
 window.go=go;
