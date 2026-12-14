@@ -278,6 +278,49 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
     res.json({ ok: true, items, negativeCount: items.filter(x => x.negative).length });
   } catch (e) { res.status(502).json({ ok: false, error: '재고를 읽지 못했습니다: ' + e.message }); }
 });
+// ---- 설비점검 (작업일보 시트 '설비점검' 탭, 없으면 자동 생성) ----
+const INSP_TAB = '설비점검';
+const INSP_HEADERS = ['날짜','설비','점검항목','상태','비고'];
+async function ensureInspTab(sess) {
+  const sheets = sheetsClient(sess);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
+  const found = meta.data.sheets.find(x => x.properties.title === INSP_TAB);
+  if (!found) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: INSP_TAB } } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A1:E1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS] } });
+    return (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(x => x.properties.title === INSP_TAB).properties.sheetId;
+  }
+  return found.properties.sheetId;
+}
+app.get('/api/inspection', requireAuth, async (req, res) => {
+  try {
+    await ensureInspTab(req.session);
+    const v = await readRange(req.session, `${INSP_TAB}!A2:E1000`);
+    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 설비: r[1] || '', 점검항목: r[2] || '', 상태: r[3] || '', 비고: r[4] || '', _sheetRow: i + 2 })).filter(r => r['날짜']);
+    res.json({ ok: true, rows });
+  } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 읽지 못했습니다: ' + e.message }); }
+});
+app.post('/api/inspection', requireAuth, async (req, res) => {
+  const b = req.body;
+  if (!b['날짜'] || !b['설비'] || !b['점검항목']) return res.status(400).json({ ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
+  try {
+    const sheets = sheetsClient(req.session);
+    const sheetId = await ensureInspTab(req.session);
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: 2 }, inheritFromBefore: false } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A2:E2`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
+    res.json({ ok: true, row: 2 });
+  } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 저장하지 못했습니다: ' + e.message }); }
+});
+app.put('/api/inspection/:row', requireAuth, async (req, res) => {
+  const b = req.body, row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
+  if (!b['날짜'] || !b['설비'] || !b['점검항목']) return res.status(400).json({ ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
+  try {
+    await ensureInspTab(req.session);
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A${row}:E${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 수정하지 못했습니다: ' + e.message }); }
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 if (require.main === module) app.listen(PORT, () => console.log(`SJ테크 ERP listening on ${PORT} (configured=${configured()}, domain=${ALLOWED_DOMAIN})`));
