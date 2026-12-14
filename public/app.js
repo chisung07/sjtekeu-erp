@@ -43,7 +43,7 @@ async function dashboard(){
   ${neg.length?`<div class="warn">음수 재고 ${neg.length}건: ${neg.map(x=>esc(x.category+' '+x.spec+' ('+x.stock+')')).join(', ')} — 실물 확인이 필요합니다.</div>`:''}
   <div class="card"><p>작업일보: 2호기 ${p2.rows.length}건 · 5호기 ${p5.rows.length}건 · 3호기 ${p3.rows.length}건 (최신순) · 재고 ${inv.items.length}개 규격</p>
   <p>새 기록은 맨 위에 오고, 생산량은 목록에서 따로 입력합니다. Lot No. 자동기입은 없습니다.</p></div>
-  <div class="card"><h3>최근 작업일보</h3><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>생산량</th></tr>
+  <div class="card table-wrap"><h3>최근 작업일보</h3><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>생산량</th></tr>
   ${recent.map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['생산량'])}</td></tr>`).join('')}</table></div>`;
 }
 async function machinePage(){
@@ -51,8 +51,7 @@ async function machinePage(){
   if(state.tab==='work') return workPage(m);
   const d=await api(`/api/production?machine=${m}`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
-  return `<h2>${name}</h2><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div>
-  <button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button></div>
   <div class="card table-wrap"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (따로 입력)</th><th>비고</th></tr>
   ${d.rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${esc(r['비고'])}${m==='5'?' · 생산Lot: '+esc(r['생산Lot']||''):''}</td></tr>`).join('')}</table>
   <p>최근 100건만 표시합니다. 전체는 시트에서 확인하세요.</p></div>`;
@@ -60,8 +59,7 @@ async function machinePage(){
 window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}`);
-  return `<h2>${name}</h2><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>
-  <button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button></div>
   <div class="card table-wrap"><table><tr><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고</th></tr>
   ${d.rows.slice(0,100).map(r=>`<tr><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${esc(r['비고'])}</td></tr>`).join('')}</table></div>`;
 }
