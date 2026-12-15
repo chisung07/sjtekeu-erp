@@ -50,7 +50,7 @@ function patchCache(path, fn){ const hit=apiCache.get(path); if(hit){ fn(hit.v);
 function shiftRows(rows, fromRow, delta){ (rows||[]).forEach(r=>{ if(r._sheetRow>=fromRow) r._sheetRow+=delta; }); }
 function todayKST(){ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date()); }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function today(){ return new Date().toISOString().slice(0,10); }
+function today(){ return todayKST(); }
 if(localStorage.getItem('dark')==='1') document.body.classList.add('dark');
 window.toggleDark=()=>{ const on=document.body.classList.toggle('dark'); localStorage.setItem('dark',on?'1':'0'); render(); };
 // 목록 선택 칸: datalist는 값이 이미 들어 있으면 화살표를 눌러도 목록이 안 떠서,
