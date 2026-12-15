@@ -329,27 +329,29 @@ async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td>${esc(o['규격'])}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td>${esc(o['규격'])}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
   ${searchBox('검색: 번호, 거래처, 제품, 규격 등')}</div>
   <p style="color:#667085">작업지시를 누르면 호기를 골라 생산 입력을 시작합니다.</p>
-  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th>규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th></tr></thead>
+  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th>규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
-window.openWoForm=()=>{
-  openModal(`<h3>작업지시 입력</h3><form onsubmit="return submitWo(event)">
-  ${dl('거래처',lists['거래처']||[],'거래처')}${dl('제품',lists['품목']||[],'제품')}${dl('규격',lists['제품규격']||[],'규격')}
-  <label>계획 수량(M)</label><input type="number" name="계획수량" min="0">
-  <label>납품일자 (비우면 ASAP)</label><input type="date" name="납품일자">
-  <label>상태</label><select name="상태"><option>대기</option><option>보류</option></select>
-  <label>비고</label><input name="비고">
-  <button class="primary" type="submit">저장 (번호 자동 부여)</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+window.openWoForm=row=>{
+  const o=row?workOrders.find(x=>x._sheetRow===row)||{}:{};
+  openModal(`<h3>작업지시 ${row?'수정':'입력'}</h3><form onsubmit="return submitWo(event,${row||'null'})">
+  ${row?`<p style="color:#667085">${esc(o['번호']||'')} · 생산 수량 ${numFmt(o['생산수량'])}M · ${esc(o['상태']||'대기')}</p>`:''}
+  ${dl('거래처',lists['거래처']||[],'거래처',o['거래처']||'')}${dl('제품',lists['품목']||[],'제품',o['제품']||'')}${dl('규격',lists['제품규격']||[],'규격',o['규격']||'')}
+  <label>계획 수량(M)</label><input type="number" name="계획수량" min="0" value="${esc(String(o['계획수량']??'').replace(/,/g,''))}">
+  <label>납품일자 (비우면 ASAP)</label><input type="date" name="납품일자" value="${esc(String(o['납품일자']||'').slice(0,10))}">
+  ${row?'':`<label>상태</label><select name="상태"><option>대기</option><option>보류</option></select>`}
+  <label>비고</label><input name="비고" value="${esc(o['비고']||'')}">
+  <button class="primary" type="submit">${row?'수정 저장':'저장 (번호 자동 부여)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitWo=async e=>{ e.preventDefault(); const b=formData(e.target);
+window.submitWo=async(e,row)=>{ e.preventDefault(); const b=formData(e.target);
   if(!b['거래처']||!b['제품']||!b['규격']){ alert('거래처·제품·규격을 입력하세요.'); return false; }
-  try{ const r=await api('/api/workorders',{method:'POST',body:JSON.stringify(b)}); closeModal(); alert('작업지시 '+r['번호']+' 발행됐습니다.'); render(); }catch(err){ alert(err.message); } return false; };
+  try{ if(row){ await api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b)}); } else { const r=await api('/api/workorders',{method:'POST',body:JSON.stringify(b)}); alert('작업지시 '+r['번호']+' 발행됐습니다.'); } closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 window.openMachineSelect=number=>{
   const o=workOrders.find(x=>x['번호']===number);
   if(o && ['작업완료','출고완료','보류'].includes(o['상태'])){ alert(o['번호']+'은(는) '+o['상태']+' 상태라 새로 작업할 수 없습니다.'); return; }
