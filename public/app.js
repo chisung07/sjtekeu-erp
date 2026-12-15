@@ -29,7 +29,41 @@ function dl(name, arr, label, val=''){
 }
 function setComboOptions(input, arr){
   const combo=input&&input.closest('.combo'); if(!combo) return;
-  combo.querySelector('.combo-list').innerHTML=comboOptions(arr,input.value);
+  const list=combo.querySelector('.combo-list');
+  list.innerHTML=comboOptions(arr,input.value);
+  if(!list.hidden) filterCombo(input);
+}
+// 네이버 자동완성처럼, 입력 글자가 포함된 항목만 실시간으로 좁혀 보여준다.
+// 앞부분이 맞는 항목을 먼저, 그다음 중간에 포함된 항목 순으로 정렬한다.
+function filterCombo(input){
+  const combo=input.closest('.combo'), list=combo.querySelector('.combo-list');
+  const q=input.value.trim().toLowerCase().replace(/\s+/g,'');
+  const opts=[...list.querySelectorAll('.combo-option')];
+  let shown=0;
+  const rank=o=>{
+    const v=o.dataset.value.toLowerCase().replace(/\s+/g,'');
+    if(!q) return 0;
+    if(v.startsWith(q)) return 0;
+    if(v.includes(q)) return 1;
+    return -1;
+  };
+  opts.sort((a,b)=>rank(a)-rank(b)).forEach(o=>{
+    const hit=rank(o)>=0;
+    o.hidden=!hit;
+    o.classList.remove('active');
+    if(hit){
+      shown++;
+      // 입력 글자와 맞는 부분을 굵게 표시
+      const raw=o.dataset.value, idx=q?raw.toLowerCase().replace(/\s+/g,'').indexOf(q):-1;
+      if(idx>=0&&raw.replace(/\s+/g,'')===raw){
+        o.innerHTML=esc(raw.slice(0,idx))+'<mark>'+esc(raw.slice(idx,idx+q.length))+'</mark>'+esc(raw.slice(idx+q.length));
+      }else o.textContent=raw;
+      list.appendChild(o);
+    }
+  });
+  const empty=list.querySelector('.combo-empty');
+  if(empty){ empty.hidden=shown>0; list.appendChild(empty); }
+  list.scrollTop=0;
 }
 function closeCombos(except){
   document.querySelectorAll('.combo').forEach(c=>{
@@ -46,6 +80,7 @@ function openCombo(combo){
   // 열 때는 입력된 값이 있어도 전체 목록을 보여준다.
   list.querySelectorAll('.combo-option').forEach(o=>{
     o.hidden=false;
+    o.textContent=o.dataset.value;
     const sel=o.dataset.value===input.value;
     o.classList.toggle('selected',sel);
     o.setAttribute('aria-selected',String(sel));
@@ -84,22 +119,24 @@ document.addEventListener('click',e=>{
     return;
   }
   const input=e.target.closest('.combo-input');
-  if(input){ openCombo(input.closest('.combo')); return; }
+  if(input){
+    const combo=input.closest('.combo');
+    // 이미 열려 있으면 입력해 좁힌 목록을 전체 목록으로 되돌리지 않는다.
+    if(combo.querySelector('.combo-list').hidden) openCombo(combo);
+    return;
+  }
   if(!e.target.closest('.combo')) closeCombos();
 });
 document.addEventListener('input',e=>{
   const input=e.target.closest&&e.target.closest('.combo-input'); if(!input) return;
   const combo=input.closest('.combo'), list=combo.querySelector('.combo-list');
-  if(list.hidden) return; // 선택으로 값이 채워진 경우 등, 닫힌 목록은 다시 열지 않음
-  const q=input.value.trim().toLowerCase();
-  let shown=0;
-  list.querySelectorAll('.combo-option').forEach(o=>{
-    const hit=!q||o.dataset.value.toLowerCase().includes(q);
-    o.hidden=!hit; o.classList.remove('active');
-    if(hit) shown++;
-  });
-  const empty=list.querySelector('.combo-empty');
-  if(empty) empty.hidden=shown>0;
+  if(list.hidden){
+    // 선택으로 값이 채워진 합성 이벤트는 닫힌 목록을 다시 열지 않는다.
+    // 실제 타이핑이면 목록을 열고 바로 좁혀 보여준다.
+    if(!e.isTrusted) return;
+    openCombo(combo);
+  }
+  filterCombo(input);
 });
 document.addEventListener('keydown',e=>{
   const input=e.target.closest&&e.target.closest('.combo-input'); if(!input) return;
@@ -376,8 +413,8 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
       .filter(([,a,c])=>a && a!==c).map(([n,a,c])=>`${n}: 평소 ${a} → 입력 ${c||'(빈칸)'}`);
     if(diff.length && !confirm('평소와 다른 규격입니다.\n'+diff.join('\n')+'\n\n이대로 저장할까요?')) return false;
   } try{ if(row) await api(`/api/production/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); await loadWorkOrders(); render(); }catch(err){ alert(err.message); } return false; };
-window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ const r=await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); await loadWorkOrders(); alert(r.bom&&r.bom.length?'생산량을 저장하고 자재 재고에서 차감했습니다: '+r.bom.map(x=>x.category+' '+x.spec+' '+x.qty+'M').join(', '):'생산량을 저장했습니다. (자재 규격이 없어 차감 없음)'); }catch(err){ alert(err.message); } };
-window.saveNote=async(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value; const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`; try{ await api(path,{method:'PATCH', body:JSON.stringify({note:v})}); alert('비고를 저장했습니다.'); }catch(err){ alert(err.message); } };
+window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ const r=await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); await loadWorkOrders(); }catch(err){ alert(err.message); } };
+window.saveNote=async(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value; const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`; try{ await api(path,{method:'PATCH', body:JSON.stringify({note:v})}); }catch(err){ alert(err.message); } };
 window.openWorkForm=(m, pre, row)=>{
   const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
   openModal(`<h3>${M[m].name} 작업데이터 ${edit?'수정':'입력'}</h3><form onsubmit="return submitWork(event,'${m}',${row||'null'})">
@@ -454,7 +491,7 @@ window.openWoForm=row=>{
 };
 window.submitWo=async(e,row)=>{ e.preventDefault(); const b=formData(e.target);
   if(!b['거래처']||!b['제품']||!b['규격']){ alert('거래처·제품·규격을 입력하세요.'); return false; }
-  try{ if(row){ await api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b)}); } else { const r=await api('/api/workorders',{method:'POST',body:JSON.stringify(b)}); alert('작업지시 '+r['번호']+' 발행됐습니다.'); } closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+  try{ if(row){ await api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b)}); } else { const r=await api('/api/workorders',{method:'POST',body:JSON.stringify(b)}); } closeModal(); render(); }catch(err){ alert(err.message); } return false; };
 window.openMachineSelect=number=>{
   const o=workOrders.find(x=>x['번호']===number);
   if(o && ['작업완료','출고완료','보류'].includes(o['상태'])){ alert(o['번호']+'은(는) '+o['상태']+' 상태라 새로 작업할 수 없습니다.'); return; }
@@ -771,7 +808,7 @@ function gapjiPaper(){
 }
 window.saveRaji=async()=>{
   try{ const r=await api('/api/raji',{method:'POST',body:JSON.stringify(rajiDraft)});
-    rajiDraft.id=r.id; rajiSaved=true; alert('성적서를 저장했습니다. (작업일보 시트 · 성적서 탭)'); render();
+    rajiDraft.id=r.id; rajiSaved=true; render();
   }catch(err){ alert(err.message); }
 };
 window.printRaji=()=>{ document.body.classList.add('printing'); window.print(); setTimeout(()=>document.body.classList.remove('printing'),500); };

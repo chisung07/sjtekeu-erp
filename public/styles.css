@@ -194,6 +194,8 @@ body.dark .defect-head{background:#252b33}
 .combo-list[hidden]{display:none}
 .combo.up .combo-list{top:auto;bottom:calc(100% + 4px)}
 .combo-option{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;min-height:40px;border-radius:8px;color:var(--ink)}
+.combo-option[hidden],.combo-empty[hidden]{display:none}
+.combo-option mark{background:transparent;color:var(--blue);font-weight:700}
 .combo-option:hover,.combo-option.active{background:#e7f5ff}
 .combo-option.selected{font-weight:700;color:var(--blue)}
 .combo-empty{padding:10px 12px;color:var(--muted);font-size:14px}
