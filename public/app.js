@@ -194,11 +194,22 @@ async function init(){
   recipes=rec.rows||[]; if(cat) categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
   render();
 }
+const SIDE_ICONS={
+grid:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
+clip:'<rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 12l2 2 4-4"/>',
+machine:'<rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="12" cy="14" r="3.2"/><path d="M7 8V5h10v3"/>',
+in:'<path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+out:'<path d="M12 14V3m0 0 4 4m-4-4L8 7"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+box:'<path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
+wrench:'<path d="M14.5 6.5a4 4 0 0 1 5.6-3.6l-3 3 1 2.6 2.6 1a4 4 0 0 1-5.2 4.5L7 22.5a2.1 2.1 0 0 1-3-3l8.5-8.5a4 4 0 0 1 2-4.5Z"/>',
+book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 0 0 1 2-2h13"/>'
+};
+function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
-  const items=[['dashboard','▦','현황판'],['sec','작업계획'],['wo','▤','작업지시'],['sec','작업일보'],['2','⚙','2호기'],['5','⚙','5호기'],['3','⚙','3호기'],['sec','자재'],['in','↓','입고'],['out','↑','출고'],['inv','▤','재고'],['sec','관리'],['insp','⚒','설비점검'],['sec','출고성적서'],['raji','▦','라지성적서'],['sec','설정'],['master','≡','기준정보']];
+  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시','NEW'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','출고성적서'],['raji','clip','라지성적서','NEW'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.stock<3000).length;
-  return `<aside class="sidebar"><h1>SJ테크 ERP</h1><div class="side-sub">생산 · 입출고 · 재고</div>
-  ${items.map(([k,icon,v])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')"><span class="side-icon">${icon}</span>${v}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
+  return `<aside class="sidebar"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div></div>
+  ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${sideIcon(icon)}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
   <button onclick="toggleDark()">${document.body.classList.contains('dark')?'☀ 밝은 모드':'☾ 다크 모드'}</button>
   <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
@@ -597,14 +608,15 @@ async function rajiPage(){
     rajiDraft=first?draftFromItem(first):newRajiDraft(); rajiSelectedKey=first?first.key:'';
     rajiSaved=!!(first&&first.record);
   }
-  return `<div class="dash-head"><h2>라지성적서</h2><span>
+  const _items=rajiItems(), _wait=_items.filter(i=>i.대기).length;
+  return `<div class="card raji-panel">
+    <div class="raji-head"><h2>라지성적서</h2><span class="raji-head-btns">
     <span class="dash-sub" id="raji-save-state">${rajiSaved?'저장됨':'미저장'}</span>
-    <button class="primary" onclick="saveRaji()">저장</button> <button onclick="printRaji()">인쇄</button></span></div>
-  <div class="card raji-panel">
-    <div class="raji-sec">오늘 생산 중</div>
-    ${(rajiData.today||[]).length?rajiData.today.map((r,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+i?'selected':''}" onclick="selectTodayRaji(${i})"><span>${esc(r['품목'])} ${esc(r['규격'])}</span><span>${esc(r['작업지시번호']||'')}</span><span>${r['생산량']?numFmt(r['생산량'])+'M':'미입력'}</span></button>`).join(''):'<div class="dash-sub">오늘 라지 2차 생산 기록이 없습니다.</div>'}
-    <div class="raji-sec-row"><span class="raji-sec">최근 출고 건</span>
-      <span><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
+    <button class="primary" onclick="saveRaji()">저장</button> <button onclick="printRaji()">⎙ 인쇄 / PDF</button></span></div>
+    <div class="raji-sec"><span class="raji-dot"></span>오늘 생산 중</div>
+    <div class="raji-box">${(rajiData.today||[]).length?rajiData.today.map((r,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+i?'selected':''}" onclick="selectTodayRaji(${i})"><span class="raji-spec">${esc(r['품목'])} ${esc(String(r['규격']).replace('*','×'))}</span><span>${esc(r['작업지시번호']||'')}</span><span class="${r['생산량']?'raji-qty':'raji-none'}">${r['생산량']?numFmt(r['생산량'])+'M':'미입력'}</span></button>`).join(''):'<div class="dash-sub" style="padding:12px 16px">오늘 라지 2차 생산 기록이 없습니다.</div>'}</div>
+    <div class="raji-sec-row"><span class="raji-sec"><span class="raji-dot"></span>최근 출고 건 <span class="raji-note">${_wait?'출고 대기 '+_wait+'건 · ':''}최근 3건 · 스크롤해서 더 보기</span> <span class="raji-hint">행을 누르면 아래 입력·미리보기에 반영됩니다</span></span>
+      <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div>
   </div>
@@ -617,10 +629,12 @@ function rajiListHtml(){
   if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
   else items=[...items.filter(i=>i.대기),...items.filter(i=>!i.대기).slice(0,3)];
   if(!items.length) return '<div class="dash-sub">출고 건이 없습니다.</div>';
-  return items.map(i=>`<button class="raji-row ${i.key===rajiSelectedKey?'selected':''}" onclick="selectRajiItem('${esc(i.key)}')">
-    <span>${esc(String(i.날짜).slice(0,10))}</span><span>${esc(i.규격)}</span><span>${i.생산량?numFmt(i.생산량)+'M':''}</span>
-    <span>${i.대기?'<span class="badge st-hold">출고 대기</span> ':''}${woBadge(i.상태==='생산중'?'작업중':i.상태).replace('작업중','생산중')}</span>
-    <span class="dash-sub">체크리스트 ${i.체크?'작성됨':'미작성'}</span><span class="dash-sub">성적서 ${i.성적?'작성됨':'미작성'}</span></button>`).join('');
+  const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
+  return items.map(i=>`<button class="raji-row raji-ship ${i.key===rajiSelectedKey?'selected':''}" onclick="selectRajiItem('${esc(i.key)}')">
+    <span class="raji-date">${esc(String(i.날짜).slice(0,10))}</span><span class="raji-spec">${esc(String(i.규격).replace('*','×'))}</span><span class="raji-qty">${i.생산량?numFmt(i.생산량)+'M':''}</span>
+    <span class="badge ${stCls[i.상태]||'st-shipped'}">${esc(i.상태)}</span>
+    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${i.체크?'st-done':'st-ing'}">${i.체크?'작성됨':'미작성'}</span>
+    <span class="raji-check-label">성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
 }
 function newRajiDraft(){ return {id:'', 출고일:today(), 규격:'612#ALGCPE 40*850', 작업지시번호:'', 상태:'생산완료', 생산량:'', lotRanges:[], defects:[], measures:{al:['','','','',''],gc:['','','','',''],weight:['','','','','']}}; }
 function draftFromItem(i){
