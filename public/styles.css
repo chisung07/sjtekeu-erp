@@ -132,16 +132,25 @@ body.dark .raji-row:hover{background:#173a5e}
 .paper-table th,.paper-table td{border:1px solid #868e96;padding:6px 8px;text-align:center;white-space:normal}
 .paper-table th{background:#e7f0fa}
 .paper-foot{display:flex;justify-content:space-between;margin-top:14px}
-.gapji-scroll{overflow:auto}
-.gapji-table{border-collapse:collapse;width:100%;min-width:900px;font-size:12px}
-.gapji-table td,.gapji-table th{border:1px solid #495057;padding:4px 5px;text-align:center;white-space:normal;line-height:1.3}
-.gapji-table .yl{background:#ffffcc;font-weight:600}
-.gapji-table .red{color:#e03131;font-weight:700}
-.gapji-title{font-size:20px;font-weight:800;letter-spacing:.2em;padding:10px}
-.gapji-note{text-align:left;font-size:11px}
-.gapji-uf{color:#1971c2;font-weight:700}
-.sign-cell{height:44px;padding:2px}
-.sign-cell img{max-height:40px;max-width:90px;object-fit:contain;display:block;margin:0 auto}
+/* 갑지: 원본 시트 비율 그대로 — 열 29/32x26/100, 행 21, 글자 pt를 시트 너비(961) 기준 cqw로 환산 */
+.paper.cert-paper{padding:14px 16px 10px;overflow-x:auto;background:#fff;color:#111}
+.cert-sheet{min-width:760px;container-type:inline-size}
+.paper .cert-form{width:100%;border-collapse:collapse;table-layout:fixed;font-family:"현대하모니 L","Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#000;line-height:1.12}
+.paper .cert-form td{border:0;padding:0 .21cqw;height:21px;height:2.185cqw;box-sizing:border-box;white-space:pre;overflow:hidden;background:#fff}
+.paper .cert-form td.f9{font-size:9.5px;font-size:1.249cqw}
+.paper .cert-form td.f10{font-size:10.5px;font-size:1.387cqw}
+.paper .cert-form td.f11{font-size:11.6px;font-size:1.526cqw}
+.paper .cert-form td.f12{font-size:12.6px;font-size:1.665cqw}
+.paper .cert-form td.f20{font-size:21px;font-size:2.775cqw}
+.paper .cert-form td.cert-title{overflow:visible;position:relative;z-index:1}
+.paper .cert-form td.nb-ov{overflow:visible;position:relative;z-index:1;background:transparent}
+.paper .cert-form td.ng{background:#fdecea;color:#c81e12;font-weight:800}
+.paper .cert-form td.sign-cell{padding:1px 2px}
+.paper .sign-slot{display:flex;align-items:center;justify-content:center;width:100%;height:38px;height:4.05cqw;box-sizing:border-box;overflow:hidden}
+.paper .sign-slot:not(.has-img){border:1px dashed #b9c4d4;border-radius:3px}
+.paper .sign-empty{color:#a3b0c2;font-size:10px;font-size:1.04cqw;letter-spacing:.35em;text-indent:.35em}
+.paper .sign-img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;display:block;flex:0 1 auto;min-width:0;min-height:0}
+.paper .overall-fail{color:#c81e12;font-weight:800}
 @media print{
   body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
   body.printing .main{padding:0}
@@ -150,3 +159,28 @@ body.dark .raji-row:hover{background:#173a5e}
   body.printing .paper{border:0;border-radius:0;padding:0}
   @page{size:A4 landscape;margin:10mm}
 }
+
+/* 라지성적서 체크리스트 (시안 기준) */
+.raji-row.selected{background:#e7f5ff;font-weight:600}
+body.dark .raji-row.selected{background:#173a5e}
+.raji-editor-title{font-size:17px;font-weight:700;margin-bottom:12px}
+.raji-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lot-range-row{display:flex;gap:8px;margin-bottom:8px}
+.lot-range-row input{flex:1;min-width:0}
+.lot-del{width:44px;flex:none;font-size:16px}
+.lot-add{width:100%;border:1.5px dashed #a5d8ff;background:transparent;color:var(--blue);font-weight:600;padding:10px;margin:2px 0 6px}
+.lot-add:hover{background:#e7f5ff}
+body.dark .lot-add:hover{background:#173a5e}
+.defect-table{border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.defect-head,.defect-line{display:grid;grid-template-columns:1.2fr 1.4fr .7fr;gap:8px;align-items:center;padding:7px 10px}
+.defect-head{background:var(--surface-muted,#f1f3f5);font-size:13px;font-weight:600;color:#667085}
+body.dark .defect-head{background:#252b33}
+.defect-body{max-height:420px;overflow:auto}
+.defect-line{border-top:1px solid var(--border)}
+.defect-lot{font-weight:600;white-space:nowrap}
+.defect-line input{min-width:0}
+.checklist-paper{padding:26px 30px}
+.checklist-paper .paper-title{font-size:22px;letter-spacing:.01em}
+.checklist-paper .paper-table th{background:#eef2f7}
+.checklist-paper .paper-table td{height:30px}
+@media(max-width:560px){.raji-two{grid-template-columns:1fr}.checklist-paper{padding:16px}}

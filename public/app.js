@@ -397,7 +397,7 @@ function refreshStockLines(form){
 }
 
 // ---- 라지성적서 ----
-let rajiData=null, rajiDraft=null, rajiStep=1, rajiMonth='', rajiSaved=true;
+let rajiData=null, rajiDraft=null, rajiStep=1, rajiMonth='', rajiSaved=true, rajiSelectedKey='';
 function expandLots(ranges){
   const lots=[];
   (ranges||[]).forEach(rg=>{
@@ -439,7 +439,7 @@ async function rajiPage(){
   rajiData=await api('/api/raji');
   if(!rajiDraft){
     const first=rajiItems()[0];
-    rajiDraft=first?draftFromItem(first):newRajiDraft();
+    rajiDraft=first?draftFromItem(first):newRajiDraft(); rajiSelectedKey=first?first.key:'';
     rajiSaved=!!(first&&first.record);
   }
   return `<div class="dash-head"><h2>라지성적서</h2><span>
@@ -447,7 +447,7 @@ async function rajiPage(){
     <button class="primary" onclick="saveRaji()">저장</button> <button onclick="printRaji()">인쇄</button></span></div>
   <div class="card raji-panel">
     <div class="raji-sec">오늘 생산 중</div>
-    ${(rajiData.today||[]).length?rajiData.today.map((r,i)=>`<button class="raji-row" onclick="selectTodayRaji(${i})"><span>${esc(r['품목'])} ${esc(r['규격'])}</span><span>${esc(r['작업지시번호']||'')}</span><span>${r['생산량']?numFmt(r['생산량'])+'M':'미입력'}</span></button>`).join(''):'<div class="dash-sub">오늘 라지 2차 생산 기록이 없습니다.</div>'}
+    ${(rajiData.today||[]).length?rajiData.today.map((r,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+i?'selected':''}" onclick="selectTodayRaji(${i})"><span>${esc(r['품목'])} ${esc(r['규격'])}</span><span>${esc(r['작업지시번호']||'')}</span><span>${r['생산량']?numFmt(r['생산량'])+'M':'미입력'}</span></button>`).join(''):'<div class="dash-sub">오늘 라지 2차 생산 기록이 없습니다.</div>'}
     <div class="raji-sec-row"><span class="raji-sec">최근 출고 건</span>
       <span><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
@@ -462,10 +462,10 @@ function rajiListHtml(){
   if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
   else items=[...items.filter(i=>i.대기),...items.filter(i=>!i.대기).slice(0,3)];
   if(!items.length) return '<div class="dash-sub">출고 건이 없습니다.</div>';
-  return items.map(i=>`<button class="raji-row" onclick="selectRajiItem('${esc(i.key)}')">
+  return items.map(i=>`<button class="raji-row ${i.key===rajiSelectedKey?'selected':''}" onclick="selectRajiItem('${esc(i.key)}')">
     <span>${esc(String(i.날짜).slice(0,10))}</span><span>${esc(i.규격)}</span><span>${i.생산량?numFmt(i.생산량)+'M':''}</span>
     <span>${i.대기?'<span class="badge st-hold">출고 대기</span> ':''}${woBadge(i.상태==='생산중'?'작업중':i.상태).replace('작업중','생산중')}</span>
-    <span class="dash-sub">체크리스트 ${i.체크?'작성됨':'미작성'} · 성적서 ${i.성적?'작성됨':'미작성'}</span></button>`).join('');
+    <span class="dash-sub">체크리스트 ${i.체크?'작성됨':'미작성'}</span><span class="dash-sub">성적서 ${i.성적?'작성됨':'미작성'}</span></button>`).join('');
 }
 function newRajiDraft(){ return {id:'', 출고일:today(), 규격:'612#ALGCPE 40*850', 작업지시번호:'', 상태:'생산완료', 생산량:'', lotRanges:[], defects:[], measures:{al:['','','','',''],gc:['','','','',''],weight:['','','','','']}}; }
 function draftFromItem(i){
@@ -475,43 +475,56 @@ function draftFromItem(i){
   d.상태=i.상태==='생산중'?'생산중':(i.대기?'생산완료':'출고완료');
   return d;
 }
-window.selectRajiItem=key=>{ const i=rajiItems().find(x=>x.key===key); if(!i) return; rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; render(); };
-window.selectTodayRaji=i=>{ const r=rajiData.today[i]; const d=newRajiDraft();
+window.selectRajiItem=key=>{ const i=rajiItems().find(x=>x.key===key); if(!i) return; rajiSelectedKey=key; rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; render(); };
+window.selectTodayRaji=i=>{ rajiSelectedKey='today:'+i; const r=rajiData.today[i]; const d=newRajiDraft();
   d.규격=(r['품목']+' '+r['규격']).trim(); d.작업지시번호=r['작업지시번호']||''; d.생산량=r['생산량']||''; d.상태='생산중';
   const rec=(rajiData.records||[]).find(x=>x['규격']===d.규격&&x['출고일']===today());
   rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; render(); };
-window.newRaji=()=>{ rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; render(); };
+window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; render(); };
 function rajiDirty(){ rajiSaved=false; const el=document.getElementById('raji-save-state'); if(el) el.textContent='미저장'; }
 window.rajiField=(k,v)=>{ rajiDraft[k]=v; rajiDirty(); refreshRajiPreview(); };
-window.rajiLotRanges=v=>{ rajiDraft.lotRanges=v.split('\n').map(s=>s.trim()).filter(Boolean); rajiDirty(); refreshRajiPreview(); };
-window.rajiDefect=(i,k,v)=>{ rajiDraft.defects[i]=rajiDraft.defects[i]||{lot:'',내용:'',수량:''}; rajiDraft.defects[i][k]=v; rajiDirty(); refreshRajiPreview(); };
-window.addDefect=()=>{ rajiDraft.defects.push({lot:'',내용:'',수량:''}); rajiDirty(); render(); };
-window.delDefect=i=>{ rajiDraft.defects.splice(i,1); rajiDirty(); render(); };
+window.rajiLotRange=(i,v)=>{ rajiDraft.lotRanges[i]=v; rajiDirty(); refreshRajiPreview(); };
+window.addLotRange=()=>{ rajiDraft.lotRanges.push(''); rajiDirty(); render(); };
+window.delLotRange=i=>{ rajiDraft.lotRanges.splice(i,1); rajiDirty(); render(); };
+window.rajiDefectLot=(lot,k,v)=>{ rajiDraft.defects=rajiDraft.defects||[]; let x=rajiDraft.defects.find(y=>y.lot===lot);
+  if(!x){ x={lot,내용:'',수량:''}; rajiDraft.defects.push(x); }
+  x[k]=v; if(!x.내용&&!x.수량) rajiDraft.defects=rajiDraft.defects.filter(y=>y!==x);
+  rajiDirty(); refreshRajiPreview(); };
 window.rajiMeasure=(k,i,v)=>{ rajiDraft.measures[k][i]=v; rajiDirty(); refreshRajiPreview(); };
 function refreshRajiPreview(){ const el=document.getElementById('raji-preview'); if(el) el.innerHTML=rajiStep===1?checklistPaper():gapjiPaper(); }
 const RAJI_SPECS=['612#ALGCPE 40*850','612#ALGCPE 40*885','612#ALGCPE 40*1020','612#ALGCPE 40*1150','ALPE 100*500','ALPE 100*600','ALPE 100*700','ALPE 200*700','ALPE 200*870'];
 function rajiStep1Html(){
-  const d=rajiDraft;
-  return `<div class="raji-grid"><div class="card">
-  <label>출고일</label><input type="date" value="${esc(d.출고일)}" onchange="rajiField('출고일',this.value)">
-  ${dl('raji-spec',RAJI_SPECS,'규격',d.규격).replace('name="raji-spec"','name="raji-spec" onchange="rajiField(\'규격\',this.value)"')}
-  <label>Lot 범위 (한 줄에 하나, 예: SJ261209-01~05)</label>
-  <textarea rows="4" oninput="rajiLotRanges(this.value)">${esc((d.lotRanges||[]).join('\n'))}</textarea>
-  <label>불량</label>
-  ${(d.defects||[]).map((x,i)=>`<div class="defect-row"><input placeholder="Lot No." value="${esc(x.lot)}" oninput="rajiDefect(${i},'lot',this.value)">
-    <input placeholder="불량 내용" value="${esc(x.내용)}" oninput="rajiDefect(${i},'내용',this.value)">
-    <input placeholder="수량" value="${esc(x.수량)}" oninput="rajiDefect(${i},'수량',this.value)">
-    <button onclick="delDefect(${i})">×</button></div>`).join('')}
-  <button onclick="addDefect()">+ 불량 추가</button>
+  const d=rajiDraft, lots=expandLots(d.lotRanges);
+  const defectOf=lot=>(d.defects||[]).find(x=>x.lot===lot)||{};
+  const specs=RAJI_SPECS.includes(d.규격)?RAJI_SPECS:[d.규격,...RAJI_SPECS];
+  return `<div class="raji-grid"><div class="card raji-editor-card">
+  <div class="raji-editor-title">${esc(String(d.규격).replace('*','×'))}</div>
+  <div class="raji-two">
+    <div><label>출고일</label><input type="date" value="${esc(d.출고일)}" onchange="rajiField('출고일',this.value)"></div>
+    <div><label>규격</label><select onchange="rajiField('규격',this.value);render()">${specs.map(x=>`<option value="${esc(x)}" ${x===d.규격?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+  </div>
+  <div class="raji-sec">Lot 범위</div>
+  ${(d.lotRanges||[]).map((rg,i)=>`<div class="lot-range-row"><input value="${esc(rg)}" placeholder="예: SJ261209-01~05" oninput="rajiLotRange(${i},this.value)" onchange="render()">
+    <button class="lot-del" title="범위 삭제" onclick="delLotRange(${i})">×</button></div>`).join('')}
+  <button class="lot-add" onclick="addLotRange()">+ 범위 추가</button>
+  <div class="raji-sec">불량</div>
+  <div class="defect-table">
+    <div class="defect-head"><span>Lot No.</span><span>불량 내용</span><span>수량</span></div>
+    <div class="defect-body">${lots.length?lots.map(lot=>{ const x=defectOf(lot); return `<div class="defect-line"><span class="defect-lot">${esc(lot)}</span>
+      <input placeholder="—" value="${esc(x.내용||'')}" oninput="rajiDefectLot('${esc(lot)}','내용',this.value)">
+      <input placeholder="—" value="${esc(x.수량||'')}" oninput="rajiDefectLot('${esc(lot)}','수량',this.value)"></div>`; }).join('')
+      :'<div class="dash-sub" style="padding:10px">Lot 범위를 입력하면 Lot별로 불량을 적을 수 있습니다.</div>'}</div>
+  </div>
   </div><div><div class="dash-sub" style="margin-bottom:6px">체크리스트 미리보기</div><div id="raji-preview" class="print-area">${checklistPaper()}</div></div></div>`;
 }
 function checklistPaper(){
   const d=rajiDraft, lots=expandLots(d.lotRanges);
   const defectOf=lot=>(d.defects||[]).find(x=>x.lot===lot)||{};
   const title=String(d.규격).replace('*','x');
-  return `<div class="paper"><h3 class="paper-title">${esc(title)} CHECK LIST</h3>
+  return `<div class="paper checklist-paper"><h3 class="paper-title">${esc(title)} CHECK LIST</h3>
   <div class="paper-date">출고일 : ${esc(d.출고일)}</div>
-  <table class="paper-table"><thead><tr><th>No.</th><th>Lot No.</th><th>불량 내용</th><th>수량</th></tr></thead>
+  <table class="paper-table"><colgroup><col style="width:9%"><col style="width:30%"><col style="width:43%"><col style="width:18%"></colgroup>
+  <thead><tr><th>No.</th><th>Lot No.</th><th>불량 내용</th><th>수량</th></tr></thead>
   <tbody>${lots.length?lots.map((lot,i)=>{ const x=defectOf(lot); return `<tr><td>${i+1}</td><td>${esc(lot)}</td><td>${esc(x.내용||'')}</td><td>${esc(x.수량||'')}</td></tr>`; }).join(''):'<tr><td colspan="4">Lot 범위를 입력하세요.</td></tr>'}</tbody></table>
   <div class="paper-foot"><span></span><span>SJ테크</span></div></div>`;
 }
@@ -525,51 +538,131 @@ function rajiStep2Html(){
   ${row('AL폭','al')}${alpe?'':row('GC폭','gc')}${row('중량','weight')}
   </div><div><div class="dash-sub" style="margin-bottom:6px">검사성적서 미리보기</div><div id="raji-preview" class="print-area">${gapjiPaper()}</div></div></div>`;
 }
+/* 검사성적서(갑지): 원본 Google Sheets "라지 성적서" 탭(885-12/15, ALPE는 100*700 탭)의
+   값·병합·열 너비(29/32x26/100)·행 높이(21)·배경색·글자 크기/굵기·테두리(점선/실선/굵은실선)를
+   effectiveFormat 그대로 옮긴 28x28 격자. 셀 = [colspan,rowspan,내용,서식코드]
+   서식코드 = 글자pt + B(굵게) + 가로정렬(l/c/r/n) + 세로정렬(t/m/b) + 배경(-/#ffffcc y/#ffff99 Y)
+            + 글자색(-/빨강 r/파랑 u) + 테두리 상우하좌(-/점선 d/실선 s/굵은실선 M) + 글꼴(-/Arial a/돋움 d) */
+var CERT_GRID_ALGCPE = [
+  [[28,1,"","11nb------d"]],
+  [[28,1,"검 사 성 적 서 (갑지)","20Bct-------"]],
+  [[23,1,"","12lb-------"],[1,1,"작성일 :","12lb-------"],[1,1,"","12lb-------"],[3,1,"{date}","12lb-------"]],
+  [[3,1,"승인항목","11Bcby-MssM-"],[13,1,"■ 외관      □ 기본성능      ■ 치수      □ ES     ■ MS","11Blb--M-ss-"],[3,1,"종합판정","11Bcby-Msss-"],[9,1,"{overall}","11Bcb--MMs--"]],
+  [[3,1,"차 종","11Bcby-sssM-"],[3,1,"전 차종","11Bcb--s-s--"],[3,1,"공급자명","11Bcby-ssss-"],[4,1,"SJ테크","11Bcb--sss--"],[3,1,"EO NO","11Bcby-sss--"],[3,1,"-","10Bcb--sss--"],[1,3,"공\n급\n자","11Bcby--sMs-"],[2,1,"작 성","11Bcby-sss--"],[2,1,"검 토","11Bcby-sss--"],[2,1,"승 인","11Bcby-sss--"],[1,3,"수\n요\n자","11Bcby--sMs-"],[1,1,"확 인","11Bcby--Ms--"]],
+  [[3,1,"품 번","11Bcby-sssM-"],[5,1,"{partNo}","10Bcb--s-s--"],[3,1,"품 명","11Bcby-ssss-"],[8,1,"{partName}","11Bcb--sss--"],[2,2,"{signWrite}","11cb--ssMs-"],[2,2,"{signReview}","11cb--ssMs-"],[2,2,"{signApprove}","11cb--ssMs-"],[1,2,"","11cb---MMs-"]],
+  [[3,1,"검사목적","11Bcby-ssMM-"],[9,1,"납품용","11Bcb--ssM--"],[3,1,"Lot No","11Bcby-ssM--"],[4,1,"","10Bcb-rssM--"]],
+  [[1,2,"순\n번","12Bcb----sM-"],[5,2,"검 사 항 목","12Bcm---sss-"],[6,2,"규 격","12Bcm---sss-"],[1,2,"관리\n 구분","11cm-r-sss-"],[5,1,"공 급 자","12Bcm---ss--"],[5,1,"수 요 자","12Bcm---ss--"],[4,1,"CAVITY수 : 1 EA","11lm---sss-"],[1,2,"판정","11cm---Mss-"]],
+  [[1,1,"X1","12cm----s--"],[1,1,"X2","12cm----s--"],[1,1,"X3","12cm----s--"],[1,1,"X4","12cm----s--"],[1,1,"X5","12cm---ss--"],[1,1,"X1","12cm----s--"],[1,1,"X2","12cm----s--"],[1,1,"X3","12cm----s--"],[1,1,"X4","12cm----s--"],[1,1,"X5","12cm----s--"],[1,1,"X","11cm--ssssd"],[1,1,"R","12cmY-ssss-"],[1,1,"Cp","12BcmY-ssss-"],[1,1,"확인","12cm--ssss-"]],
+  [[1,1,"1","9cm----dM-"],[5,1,"외관","9cm--ssds-"],[6,1,"찢어짐, 박리 등\n 유해한 결함이 없을 것","9cm--ssd--"],[1,1,"I","10cm----d--"],[1,1,"양호","10cm---dds-"],[1,1,"양호","10cm---ddd-"],[1,1,"양호","10cm---ddd-"],[1,1,"양호","10cm---ddd-"],[1,1,"양호","10cm---sdd-"],[1,1,"","10nm---dd--"],[1,1,"","10nm---ddd-"],[1,1,"","10nm---ddd-"],[1,1,"","10nm---ddd-"],[1,1,"","10nm---sdd-"],[1,1,"","10nm---dd--"],[1,1,"","10nm---ddd-"],[1,1,"","10nm---ddd-"],[1,1,"","10nm---sdd-"],[1,1,"","10cm---Md--"]],
+  [[1,8,"2","9cm--d-dM-"],[3,8,"재질","9cm--ddds-"],[1,2,"AL","9cm--dddd-"],[1,1,"재질","9cm--d-dd-"],[6,1,"A1235","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[10,8,"해당 없음","10cm--ddd--"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"두께","9cm--d-dd-"],[6,1,"40㎛ ± 3","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,4,"GC","9cm--dddd-"],[1,1,"재질","9cm--d-dd-"],[6,1,"E-GLASS(612)","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"중량","9cm--d-dd-"],[6,1,"97g/㎡ ± 5","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"경사","9cm--d-dd-"],[6,1,"18 ± 1","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"위사","9cm--d-dd-"],[6,1,"18 ± 1","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,2,"PE","9cm--dddd-"],[1,2,"두께","9cm--d-dd-"],[6,1,"20㎛ ± 5%","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[6,1,"40㎛ ± 8%","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,2,"3","9cm--d-dM-"],[3,2,"치수","9cm--ddds-"],[1,1,"AL","9cm--dddd-"],[1,1,"폭","9cm--d-dd-"],[6,1,"{alSpec}","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"{alW0}","10cm--ddds-"],[1,1,"{alW1}","10cm--dddd-"],[1,1,"{alW2}","10cm--dddd-"],[1,1,"{alW3}","10cm--dddd-"],[1,1,"{alW4}","10cm--ddd--"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"GC","9cm--dddd-"],[1,1,"폭","9cm--d-dd-"],[6,1,"{gcSpec}","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"{gcW0}","10cm--ddds-"],[1,1,"{gcW1}","10cm--dddd-"],[1,1,"{gcW2}","10cm--dddd-"],[1,1,"{gcW3}","10cm--dddd-"],[1,1,"{gcW4}","10cm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"4","9cm--d-dM-"],[5,1,"중량","9cm--ddds-"],[6,1,"{wSpec}","9cm--ddds-"],[1,1,"↑","10cm--dsds-"],[1,1,"{weight0}","10cm--ddds-"],[1,1,"{weight1}","10cm--dddd-"],[1,1,"{weight2}","10cm--dddd-"],[1,1,"{weight3}","10cm--dddd-"],[1,1,"{weight4}","10cm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,3,"5","9cm--d-dM-"],[5,1,"","9cm--ddds-"],[6,1,"","9cm--ddds-"],[1,1,"","10cm--dsds-"],[1,1,"","10cm--ddds-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[5,1,"","9cm--ddds-"],[6,1,"","9cm--ddds-"],[1,1,"","10cm--dsds-"],[1,1,"","10cm--ddds-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[5,1,"","9cm--ddds-"],[6,1,"","9cm--ddds-"],[1,1,"","10cm--dsds-"],[1,1,"","10cm--ddds-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddds-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[2,1,"비 고 ","12lm----sM-"],[23,1,"{bigo}","12lb---ss-a"],[2,1,"수량","11Bcmy--sss-"],[1,1,"{qty}","12cm---Ms--"]],
+  [[28,1,"※ 관리구분: 특별특성(C), SPC항목(S), 중요관리항목(I).","10lb--sM-M-"]],
+  [[28,1,"※확인란은 공급자가 제출한 성적서를 수요자가 검증이 필요한 항목에 대해 확인후 결과를 기록하는 곳임.(실 측정치)`15","10lb---MMM-"]],
+  [[5,1,"UF-PJ-00101(갑)-3","12lt-u-----"],[5,1,"","12nt-------"],[11,1,"Copyright ⓒ 2017 Hyundai / Kia","10cb-------"],[4,1,"","12nt-------"],[2,1,"PAGE :","12lt-------"],[1,1,"1/2","12rt-------"]],
+];
+var CERT_GRID_ALPE = [
+  [[28,1,"","11nb------d"]],
+  [[28,1,"검 사 성 적 서 (갑지)","20Bct-------"]],
+  [[23,1,"","12lb-------"],[1,1,"작성일 :","12lb-------"],[1,1,"","12lb-------"],[3,1,"{date}","12lb-------"]],
+  [[3,1,"승인항목","11Bcby-MssM-"],[13,1,"■ 외관      □ 기본성능      ■ 치수      □ ES     ■ MS","11Blb--M-ss-"],[3,1,"종합판정","11Bcby-Msss-"],[9,1,"{overall}","11Bcb--MMs--"]],
+  [[3,1,"차 종","11Bcby-sssM-"],[3,1,"전 차종","11Bcb--s-s--"],[3,1,"공급자명","11Bcby-ssss-"],[4,1,"SJ테크","11Bcb--sss--"],[3,1,"EO NO","11Bcby-sss--"],[3,1,"-","10Bcb--sss--"],[1,3,"공\n급\n자","11Bcby--sMs-"],[2,1,"작 성","11Bcby-sss--"],[2,1,"검 토","11Bcby-sss--"],[2,1,"승 인","11Bcby-sss--"],[1,3,"수\n요\n자","11Bcby--sMs-"],[1,1,"확 인","11Bcby--Ms--"]],
+  [[3,1,"품 번","11Bcby-sssM-"],[5,1,"{partNo}","10Bcb--s-s--"],[3,1,"품 명","11Bcby-ssss-"],[8,1,"{partName}","11Bcb--sss--"],[2,2,"{signWrite}","11cb--ssMs-"],[2,2,"{signReview}","11cb--ssMs-"],[2,2,"{signApprove}","11cb--ssMs-"],[1,2,"","11cb---MMs-"]],
+  [[3,1,"검사목적","11Bcby-ssMM-"],[9,1,"납품용","11Bcb--ssM--"],[3,1,"Lot No","11Bcby-ssM--"],[4,1,"","10Bcb-rssM--"]],
+  [[1,2,"순\n번","12Bcm----sM-"],[5,2,"검 사 항 목","12Bcm---sss-"],[6,2,"규 격","12Bcm---sss-"],[1,2,"관리\n 구분","11cm-r-sss-"],[5,1,"공 급 자","12Bcm---ss--"],[5,1,"수 요 자","12Bcm---ss--"],[4,1,"CAVITY수 : 1 EA","11lm---sss-"],[1,2,"판정","11cm---Mss-"]],
+  [[1,1,"X1","12cm----s--"],[1,1,"X2","12cm----s--"],[1,1,"X3","12cm----s--"],[1,1,"X4","12cm----s--"],[1,1,"X5","12cm---ss--"],[1,1,"X1","12cm----s--"],[1,1,"X2","12cm----s--"],[1,1,"X3","12cm----s--"],[1,1,"X4","12cm----s--"],[1,1,"X5","12cm----s--"],[1,1,"X","11cm--ssssd"],[1,1,"R","12cmY-ssss-"],[1,1,"Cp","12BcmY-ssss-"],[1,1,"확인","12cm--ssss-"]],
+  [[1,1,"1","9cm--ssdM-"],[5,1,"외관","9cm--ssd--"],[6,1,"찢어짐, 박리 등\n 유해한 결함이 없을 것","9cm--ssd--"],[1,1,"I","10cm--ssd--"],[1,1,"양호","10cm--sdd--"],[1,1,"양호","10cm--sddd-"],[1,1,"양호","10cm--sddd-"],[1,1,"양호","10cm--sddd-"],[1,1,"양호","10cm--ssdd-"],[1,1,"","10nm--sdd--"],[1,1,"","10nm--sddd-"],[1,1,"","10nm--sddd-"],[1,1,"","10nm--sddd-"],[1,1,"","10nm--ssdd-"],[1,1,"","10nm--sdd--"],[1,1,"","10nm--sddd-"],[1,1,"","10nm--sddd-"],[1,1,"","10nm--ssdd-"],[1,1,"","10cm--sMd--"]],
+  [[1,3,"2","9cm--dsdM-"],[3,3,"재질","9cm--ddd--"],[1,2,"AL","9cm--dddd-"],[1,1,"재질","9cm--dsdd-"],[6,1,"A1235","9cm--dsd--"],[1,1,"↑","10cm--dsd--"],[10,3,"해당 없음","10cm--dsd--"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"두께","9cm--dsdd-"],[6,1,"{alThickSpec}","9cm--dsd--"],[1,1,"↑","10cm--dsd--"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"PE","9cm--dddd-"],[1,1,"두께","9cm--dsdd-"],[6,1,"40㎛ ± 8%","9cm--dsd--"],[1,1,"↑","10cm--dsd--"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"3","9cm--dsdM-"],[5,1,"AL 폭","9cm--dsd--"],[6,1,"{alSpec}","9cm--dsd--"],[1,1,"↑","10cm--dsd--"],[1,1,"{alW0}","10cm--ddd--"],[1,1,"{alW1}","10cm--dddd-"],[1,1,"{alW2}","10cm--dddd-"],[1,1,"{alW3}","10cm--dddd-"],[1,1,"{alW4}","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"4","9cm--dsdM-"],[5,1,"중량","9cm--dsd--"],[6,1,"{wSpec}","9cm--dsd--"],[1,1,"↑","10cm--dsd--"],[1,1,"{weight0}","10cm--ddd--"],[1,1,"{weight1}","10cm--dddd-"],[1,1,"{weight2}","10cm--dddd-"],[1,1,"{weight3}","10cm--dddd-"],[1,1,"{weight4}","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--dsdM-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--dsd--"],[1,1,"","10cm--ddd--"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dddd-"],[1,1,"","10cm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10nm--ddd--"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dddd-"],[1,1,"","10nm--dsdd-"],[1,1,"","10cm--dMd--"]],
+  [[1,1,"","9nm--ds-M-"],[5,1,"","9cm--dsd--"],[6,1,"","9cm--dsd--"],[1,1,"","10cm--ds---"],[1,1,"","10cm--dd---"],[1,1,"","10cm--dd-d-"],[1,1,"","10cm--dd-d-"],[1,1,"","10cm--dd-d-"],[1,1,"","10cm--ds-d-"],[1,1,"","10nm--dd---"],[1,1,"","10nm--dd-d-"],[1,1,"","10nm--dd-d-"],[1,1,"","10nm--dd-d-"],[1,1,"","10nm--ds-d-"],[1,1,"","10nm--dd---"],[1,1,"","10nm--dd-d-"],[1,1,"","10nm--dd-d-"],[1,1,"","10nm--ds-d-"],[1,1,"","10cm--dM---"]],
+  [[2,1,"비 고  ","12lm--dssM-"],[23,1,"{bigo}","12lm--dss--"],[2,1,"수량","11Bcmy-dsss-"],[1,1,"{qty}","12cm--dMs--"]],
+  [[28,1,"※ 관리구분: 특별특성(C), SPC항목(S), 중요관리항목(I).","10lb---M-M-"]],
+  [[28,1,"※확인란은 공급자가 제출한 성적서를 수요자가 검증이 필요한 항목에 대해 확인후 결과를 기록하는 곳임.(실 측정치)","10lb---MMM-"]],
+  [[5,1,"UF-PJ-00101(갑)-3","12lt-u-----"],[5,1,"","12nt-------"],[11,1,"Copyright ⓒ 2017 Hyundai / Kia","10cb-------"],[4,1,"","12nt-------"],[2,1,"PAGE :","12lt-------"],[1,1,"1/2","12rt-------"]],
+];
+/* 결재칸 서명 이미지: 작성·검토·승인 (미리보기·인쇄 공통, 비율 유지) */
+var SIGNATURES = { write:"/sign-write.png", review:"/sign-review.png", approve:"/sign-approve.png" };
+function signHtml(role, label){
+  var src = SIGNATURES[role];
+  var inner = src
+    ? '<img class="sign-img" src="'+esc(src)+'" alt="'+label+' 서명">'
+    : '<span class="sign-empty">서명</span>';
+  return '<span class="sign-slot'+(src?" has-img":"")+'" title="'+label+' 서명 칸">'+inner+'</span>';
+}
+/* 서식코드 -> 인라인 스타일 (테두리·배경·글자색·정렬·굵기·글꼴은 원본 셀 서식 그대로) */
+function certCellStyle(code){
+  var m = code.match(/^(\d+)(B?)([lcrn])([tmb])([-yY])([-ru])([-dsM]{4})([-ad])$/);
+  if(!m) return {cls:"", style:""};
+  var sides = ["top","right","bottom","left"], style = "";
+  style += "font-weight:"+(m[2] ? "700" : "400")+";";
+  style += "text-align:"+({l:"left",c:"center",r:"right",n:"left"})[m[3]]+";";
+  style += "vertical-align:"+({t:"top",m:"middle",b:"bottom"})[m[4]]+";";
+  if(m[5]==="y") style += "background:#ffffcc;";
+  if(m[5]==="Y") style += "background:#ffff99;";
+  if(m[6]==="r") style += "color:#ff0000;";
+  if(m[6]==="u") style += "color:#0000ff;";
+  for(var k=0;k<4;k++){
+    var b = m[7][k];
+    style += "border-"+sides[k]+":"+(b==="-" ? "0" : b==="d" ? "1px dotted #000" : b==="s" ? "1px solid #000" : "2px solid #000")+";";
+  }
+  if(m[8]==="a") style += 'font-family:Arial,"Malgun Gothic",sans-serif;';
+  if(m[8]==="d") style += 'font-family:"돋움",Dotum,monospace;';
+  return {cls:"f"+m[1], style:style};
+}
 function gapjiPaper(){
   const d=rajiDraft, w=rajiWidth(), alpe=rajiIsAlpe();
+  const thick=Number(String(d.규격).match(/(\d+)\*/)?.[1]||100);
   const dateStr=(()=>{ const p=String(d.출고일).split('-'); return p.length===3?`${p[0]}년 ${Number(p[1])}월 ${Number(p[2])}일`:d.출고일; })();
-  const xs=arr=>[0,1,2,3,4].map(i=>`<td>${esc(arr[i]||'')}</td>`).join('');
-  const blank5='<td></td>'.repeat(5);
-  const materialRows=alpe?`
-    <tr><td rowspan="2">2</td><td rowspan="2">재질</td><td>AL</td><td>재질</td><td>A1235</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td>해당 없음</td></tr>
-    <tr><td></td><td>두께</td><td>${String(d.규격).match(/(\d+)\*/)?.[1]||100}㎛ ± 3</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>3</td><td>AL 폭</td><td></td><td>${w}mm ± 5</td><td>↑</td>${xs(d.measures.al)}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>4</td><td>중량</td><td></td><td>300g/㎡ ± 5%(285~315g/㎡)</td><td>↑</td>${xs(d.measures.weight)}${blank5}<td></td><td></td><td></td><td></td></tr>`
-  :`
-    <tr><td rowspan="8">2</td><td rowspan="8">재질</td><td>AL</td><td>재질</td><td>A1235</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td>해당 없음</td></tr>
-    <tr><td></td><td>두께</td><td>40㎛ ± 3</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>GC</td><td>재질</td><td>E-GLASS(612)</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td></td><td>중량</td><td>97g/㎡ ± 5</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td></td><td>경사</td><td>18 ± 1</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td></td><td>위사</td><td>18 ± 1</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>PE</td><td>두께</td><td>20㎛ ± 5%</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td></td><td></td><td>40㎛ ± 8%</td><td>↑</td>${blank5}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td rowspan="2">3</td><td rowspan="2">치수</td><td>AL</td><td>폭</td><td>${w}mm ± 5</td><td>↑</td>${xs(d.measures.al)}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>GC</td><td>폭</td><td>${w-5}mm ± 5</td><td>↑</td>${xs(d.measures.gc)}${blank5}<td></td><td></td><td></td><td></td></tr>
-    <tr><td>4</td><td>중량</td><td></td><td>250g/㎡ ± 5%</td><td>↑</td>${xs(d.measures.weight)}${blank5}<td></td><td></td><td></td><td></td></tr>`;
-  return `<div class="paper gapji"><div class="gapji-scroll"><table class="gapji-table">
-  <tr><td colspan="20" class="gapji-title">검 사 성 적 서 (갑지)</td></tr>
-  <tr><td colspan="14"></td><td colspan="2" class="yl">작성일 :</td><td colspan="4">${esc(dateStr)}</td></tr>
-  <tr><td class="yl">승인항목</td><td colspan="9">■ 외관&nbsp;&nbsp;□ 기본성능&nbsp;&nbsp;■ 치수&nbsp;&nbsp;□ ES&nbsp;&nbsp;■ MS</td><td colspan="2" class="yl">종합판정</td><td colspan="8">■ 승인 □ 기각 □ 기타 ( )</td></tr>
-  <tr><td class="yl">차 종</td><td colspan="3">전 차종</td><td class="yl">공급자명</td><td colspan="3">SJ테크</td><td class="yl">EO NO</td><td>-</td>
-    <td rowspan="3" class="yl">공<br>급<br>자</td><td class="yl">작 성</td><td class="yl">검 토</td><td class="yl">승 인</td>
-    <td rowspan="3" class="yl">수<br>요<br>자</td><td colspan="5" class="yl">확 인</td></tr>
-  <tr><td class="yl">품 번</td><td colspan="3">${alpe?esc('('+String(d.규격).match(/(\d+)\*/)?.[1]+'+40) ALPE'):'-'}</td><td class="yl">품 명</td><td colspan="4">${esc((alpe?'ALPE':'ALGCPE')+'('+w+')')}</td>
-    <td class="sign-cell"><img src="/sign-write.png" alt="작성 서명"></td><td class="sign-cell"><img src="/sign-review.png" alt="검토 서명"></td><td class="sign-cell"><img src="/sign-approve.png" alt="승인 서명"></td>
-    <td colspan="5" rowspan="2"></td></tr>
-  <tr><td class="yl">검사목적</td><td colspan="3">납품용</td><td class="yl">Lot No</td><td colspan="4"></td><td></td><td></td><td></td></tr>
-  <tr><th rowspan="2">순<br>번</th><th colspan="2" rowspan="2">검 사 항 목</th><th colspan="2" rowspan="2">규 격</th><th rowspan="2">관리<br>구분</th>
-    <th colspan="5">공 급 자</th><th colspan="5">수 요 자</th><th colspan="3">CAVITY수 : 1 EA</th><th rowspan="2">판정</th></tr>
-  <tr><th>X1</th><th>X2</th><th>X3</th><th>X4</th><th>X5</th><th>X1</th><th>X2</th><th>X3</th><th>X4</th><th>X5</th><th>X</th><th>R</th><th>Cp</th></tr>
-  <tr><td>1</td><td colspan="2">외관</td><td colspan="2">찢어짐, 박리 등 유해한 결함이 없을 것</td><td class="red">I</td>
-    <td>양호</td><td>양호</td><td>양호</td><td>양호</td><td>양호</td>${blank5}<td></td><td></td><td></td><td></td></tr>
-  ${materialRows}
-  <tr><td>5</td><td colspan="19"></td></tr>
-  <tr><td class="yl">비 고</td><td colspan="15">${esc((d.lotRanges||[]).join(', '))}</td><td class="yl">수량</td><td colspan="3"></td></tr>
-  <tr><td colspan="20" class="gapji-note">※ 관리구분: 특별특성(C), SPC항목(S), 중요관리항목(I).</td></tr>
-  <tr><td colspan="20" class="gapji-note">※확인란은 공급자가 제출한 성적서를 수요자가 검증이 필요한 항목에 대해 확인후 결과를 기록하는 곳임.(실 측정치)</td></tr>
-  <tr><td colspan="6" class="gapji-uf">UF-PJ-00101(갑)-3</td><td colspan="10">Copyright ⓒ 2017 Hyundai / Kia</td><td colspan="2">PAGE :</td><td colspan="2">1/2</td></tr>
-  </table></div></div>`;
+  const defs={alW:{spec:w+'mm ± 5',min:w-5,max:w+5},gcW:{spec:(w-5)+'mm ± 5',min:w-10,max:w},
+    weight:alpe?(thick>=200?{spec:'580g/㎡ ± 5%',min:551,max:609}:{spec:'300g/㎡ ± 5%',min:285,max:315}):{spec:'250g/㎡ ± 5%',min:237.5,max:262.5}};
+  const src={alW:d.measures.al,gcW:d.measures.gc,weight:d.measures.weight};
+  let anyFail=false,allPass=true; const ng={};
+  const vals={date:esc(dateStr),partNo:esc(alpe?`(${thick}+40) ALPE`:'-'),partName:esc((alpe?'ALPE':'ALGCPE')+'('+w+')'),
+    bigo:esc((d.lotRanges||[]).join(', ')),qty:'',alSpec:esc(defs.alW.spec),gcSpec:esc(defs.gcW.spec),wSpec:esc(defs.weight.spec),
+    alThickSpec:esc(thick+'㎛ ± 3'),signWrite:signHtml('write','작성'),signReview:signHtml('review','검토'),signApprove:signHtml('approve','승인')};
+  ['alW','gcW','weight'].forEach(key=>{ if(alpe&&key==='gcW')return;
+    (src[key]||[]).forEach((v,i)=>{ vals[key+i]=esc(v||'');
+      if(String(v||'').trim()===''){allPass=false;}
+      else if(isNaN(parseFloat(v))||parseFloat(v)<defs[key].min||parseFloat(v)>defs[key].max){anyFail=true;ng[key+i]=true;} }); });
+  vals.overall=anyFail?'□ 승인 <span class="overall-fail">■ 기각</span> □ 기타 ( )':(allPass?'■ 승인 □ 기각 □ 기타 ( )':'□ 승인 □ 기각 □ 기타 ( )');
+  const gridData=alpe?CERT_GRID_ALPE:CERT_GRID_ALGCPE;
+  let colgroup='<colgroup><col style="width:3.018%">';
+  for(let c=0;c<26;c++) colgroup+='<col style="width:3.33%">';
+  colgroup+='<col style="width:10.406%"></colgroup>';
+  const rows=gridData.map(row=>'<tr>'+row.map(cell=>{
+    const cs=cell[0],rs=cell[1],text=cell[2],st=certCellStyle(cell[3]);
+    let cls=st.cls; const token=text.match(/^\{(\w+)\}$/);
+    const html=token?(vals[token[1]]||''):esc(text);
+    if(token&&ng[token[1]]) cls+=' ng';
+    if(token&&token[1].indexOf('sign')===0) cls+=' sign-cell';
+    if(text.indexOf('검 사 성 적 서')===0) cls+=' cert-title';
+    if(cell[3].slice(-5,-1)==='----') cls+=' nb-ov';
+    return '<td'+(cs>1?' colspan="'+cs+'"':'')+(rs>1?' rowspan="'+rs+'"':'')+' class="'+cls+'" style="'+st.style+'">'+html+'</td>';
+  }).join('')+'</tr>').join('');
+  return '<div class="paper cert-paper"><div class="cert-sheet"><table class="cert-form">'+colgroup+'<tbody>'+rows+'</tbody></table></div></div>';
 }
 window.saveRaji=async()=>{
   try{ const r=await api('/api/raji',{method:'POST',body:JSON.stringify(rajiDraft)});
