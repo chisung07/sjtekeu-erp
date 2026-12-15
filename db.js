@@ -253,7 +253,7 @@ async function inventoryItems() {
 
 // ---- DB API (server.js가 DB 모드일 때만 호출) ----
 async function handleDbApi(req, res) {
-  const p = req.path, method = req.method, b = req.body || {};
+  const p = req.path.startsWith('/api/') ? req.path : '/api' + req.path, method = req.method, b = req.body || {};
   const send = (code, obj) => res.status(code).json(obj);
   try {
     await ensureSchema();
