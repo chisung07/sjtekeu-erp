@@ -377,7 +377,11 @@ window.deleteListItem=async (key,value)=>{
   try{ await api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
 };
 // ---- 폼 ----
-function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="box">${html}</div></div>`; }
+function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="box">${html}</div></div>`;
+  const box=document.querySelector('#modal .box'); const scope=box.querySelector('form')||box;
+  const btns=[...scope.children].filter(el=>el.tagName==='BUTTON');
+  if(btns.length){ const foot=document.createElement('div'); foot.className='modal-actions'; btns[0].before(foot); btns.forEach(b=>foot.appendChild(b)); }
+}
 function closeModal(){ $('#modal').innerHTML=''; }
 window.closeModal=closeModal;
 function formData(form){ const o={}; new FormData(form).forEach((v,k)=>o[k]=String(v).trim()); return o; }

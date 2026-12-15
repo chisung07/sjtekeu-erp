@@ -11,7 +11,7 @@ button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}button
 .side-user button{justify-content:center;background:#1f2833}.main{flex:1;padding:20px;min-width:0}.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}.table-wrap{overflow:auto;padding-top:0;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 210px);scrollbar-width:thin} .table-wrap::-webkit-scrollbar{width:12px;height:12px} .table-wrap::-webkit-scrollbar-thumb{background:#94a3b8;border-radius:6px;border:2px solid #fff} .table-wrap::-webkit-scrollbar-track{background:#f1f5f9} .table-wrap table thead th, .table-wrap table tr:first-child th{position:sticky;top:0;z-index:2;background:#f9fafb;box-shadow:0 2px 0 var(--border);padding-top:14px;padding-bottom:14px}.warn{background:#fff5f5;border:1px solid #ffc9c9;color:var(--red);border-radius:10px;padding:12px;margin-bottom:16px}
 table{width:max-content;min-width:100%;margin-right:8px;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:middle;line-height:1.35;white-space:nowrap}th{background:#f9fafb}td{max-width:none;overflow:visible}
 .search{display:inline-flex;align-items:center;gap:8px}.search input{width:320px;max-width:70vw}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}.toolbar .tabs{margin-bottom:0}.tabs{display:flex;gap:8px;margin-bottom:12px}.tabs button.active{background:var(--blue);color:#fff;border-color:var(--blue)}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:20px;z-index:10}.modal .box{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:560px;max-height:90vh;overflow:auto}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px;z-index:10}.modal .box{background:#fff;border-radius:14px;padding:20px 20px 0;width:100%;max-width:560px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch}.modal-actions{position:sticky;bottom:0;z-index:3;display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-top:1px solid var(--border);padding:12px 0 16px;margin-top:16px}body.dark .modal-actions{background:var(--card)}
 label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,select,textarea{width:100%;border:1px solid var(--border);border-radius:8px;padding:10px}
 .qty{display:flex;gap:6px;align-items:center}.qty input{width:110px;flex-shrink:0}.qty button{flex-shrink:0;white-space:nowrap}.neg{color:var(--red);font-weight:700}
 @media(max-width:768px){.layout{flex-direction:column}.sidebar{width:100%;display:flex;flex-wrap:wrap;gap:4px}.sidebar h1{width:100%}.sidebar button{width:auto}.main{padding:12px}}
@@ -55,7 +55,7 @@ th.num,td.num{text-align:right}th.center,td.center{text-align:center}.neg-row{ba
   .search{flex:1 1 100%}.search input{width:100%;max-width:none}
   .toolbar{gap:6px}
   .table-wrap{max-height:calc(100vh - 260px)}
-  .modal{padding:10px}.modal .box{padding:16px}
+  .modal{padding:8px}.modal .box{padding:16px 16px 0;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
   .login-card{padding:32px 22px}
 }
 @media(max-width:560px){
@@ -252,3 +252,11 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
 .side-new{margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.05em;background:#ffb020;color:#3a2700;border-radius:99px;padding:2px 7px}
 .sidebar button.active .side-new{background:#fff;color:var(--blue)}
 @media(max-width:900px){.sidebar{width:100%;height:auto;position:static}.brand{padding-bottom:6px}.sidebar button svg{display:none}.side-new{display:none}}
+/* 메뉴 간격 축소, 다크모드·로그아웃 구분 */
+.sidebar{gap:2px}
+.sidebar button{min-height:40px;padding:7px 10px}
+.side-section{padding:7px 10px 3px}
+.side-user{display:flex;flex-direction:column;gap:8px}
+.side-user a{display:block}
+.side-user a button{width:100%}
+@media(max-width:900px){.side-user{flex-direction:row;align-items:center}}
