@@ -722,7 +722,7 @@ app.put('/api/workorders/:row', requireAuth, async (req, res) => {
   if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
   try {
     const cur = (await readRange(req.session, `${WO_TAB}!A${row}:K${row}`))[0] || [];
-    await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, b['상태'] || cur[10] || '대기']);
+    await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, cur[10] || '대기']);
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 수정하지 못했습니다: ' + e.message }); }
 });
