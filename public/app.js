@@ -197,7 +197,9 @@ async function init(){
 const SIDE_ICONS={
 grid:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
 clip:'<rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 12l2 2 4-4"/>',
-machine:'<rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="12" cy="14" r="3.2"/><path d="M7 8V5h10v3"/>',
+machine:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
+moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/>',
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 in:'<path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
 out:'<path d="M12 14V3m0 0 4 4m-4-4L8 7"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
 box:'<path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
@@ -211,7 +213,7 @@ function menu(){
   return `<aside class="sidebar"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div></div>
   ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${sideIcon(icon)}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
-  <button onclick="toggleDark()">${document.body.classList.contains('dark')?'☀ 밝은 모드':'☾ 다크 모드'}</button>
+  <button onclick="toggleDark()">${sideIcon(document.body.classList.contains('dark')?'sun':'moon')}${document.body.classList.contains('dark')?'밝은 모드':'다크 모드'}</button>
   <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
 }
 function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
@@ -491,13 +493,13 @@ async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td>${esc(o['규격'])}</td><td>${esc(o['세분화규격'])}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
   ${searchBox('검색: 번호, 거래처, 제품, 규격 등')}</div>
   <p style="color:#667085">작업지시를 누르면 호기를 골라 생산 입력을 시작합니다.</p>
-  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th>규격</th><th>세분화 규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
+  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 window.openWoForm=row=>{

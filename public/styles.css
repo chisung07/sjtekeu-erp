@@ -35,7 +35,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,se
 
 .neg-badge{display:inline-block;background:#fff1f1;color:var(--red);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:700;vertical-align:middle;margin-left:8px}
 .pill{border-radius:999px;padding:10px 18px}.pill.active{background:#1c2128;color:#fff;border-color:#1c2128;font-weight:700}
-th.num,td.num{text-align:right}.neg-row{background:#fff5f5}
+th.num,td.num{text-align:right}th.center,td.center{text-align:center}.neg-row{background:#fff5f5}
 
 
 /* 반응형: 태블릿·폰에서는 메뉴가 위로, 표는 좌우 스크롤, 카드는 한 줄씩 */
