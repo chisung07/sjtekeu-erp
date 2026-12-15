@@ -208,10 +208,13 @@ app.post('/api/production', requireAuth, async (req, res) => {
   } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
 });
 // ---- BOM 자재 차감 ----
-// 생산량(M)만큼 사용한 자재 규격 재고에서 차감한다. 차감 내역은 'BOM차감' 탭에 기록하고,
+// 원자재는 1,000M 단위로 들어오므로 생산량이 1,001M든 1,030M든 자재 사용량은 1,000M로 기록한다.
+// 차감량은 floor(생산량/1000)*1000 이고, 생산량 기록 자체는 실제값 그대로 둔다.
+// 차감 내역은 'BOM차감' 탭에 기록하고,
 // 재고 화면에서 시트 재고 - BOM차감 합계 = 실재고로 표시한다. (재고 탭 수식은 건드리지 않음)
 const BOM_TAB = 'BOM차감';
 const BOM_HEADERS = ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'];
+const bomQty = qty => Math.floor((Number(qty) || 0) / 1000) * 1000;
 function bomMaterials(m, rowObj) {
   // rowObj: 헤더->값. 자재구분/규격 목록 반환
   const out = [];
@@ -234,7 +237,7 @@ async function bomLog(sess, machineName, sheetRow, materials, delta, note) {
   if (!delta || !materials.length) return [];
   await ensureBomTab(sess);
   const today = new Date().toISOString().slice(0, 10);
-  const values = materials.map(x => [today, machineName, sheetRow, x.cat, x.spec, delta, note || '생산량만큼 자동차감']);
+  const values = materials.map(x => [today, machineName, sheetRow, x.cat, x.spec, delta, note || '1,000M 단위 내림 자동차감']);
   await sheetsClient(sess).spreadsheets.values.append({ spreadsheetId: SHEET_ID, range: `${BOM_TAB}!A:G`, valueInputOption: 'USER_ENTERED', requestBody: { values } });
   return values.map(v => ({ category: v[3], spec: v[4], qty: delta }));
 }
@@ -254,7 +257,8 @@ app.patch('/api/production/:machine/:row/qty', requireAuth, async (req, res) => 
     const oldQty = Number(String(obj['생산량'] || '').replace(/,/g, '')) || 0;
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
     const delta = (qty === '' ? 0 : qty) - oldQty;
-    const deducted = await bomLog(req.session, m.tab, row, bomMaterials(m, obj), delta);
+    const bomDelta = bomQty(qty === '' ? 0 : qty) - bomQty(oldQty);
+    const deducted = await bomLog(req.session, m.tab, row, bomMaterials(m, obj), bomDelta);
     const wo = obj['작업지시번호'] ? await adjustWorkOrderQty(req.session, obj['작업지시번호'], delta).catch(() => null) : null;
     res.json({ ok: true, bom: deducted, workOrder: wo });
   } catch (e) { res.status(502).json({ ok: false, error: '생산량을 저장하지 못했습니다: ' + e.message }); }
@@ -280,7 +284,7 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
     const values = headers.map((h, i) => h === '생산Lot' ? '' : (['생산량','비고'].includes(h) ? (cur[i] || '') : (b[h] ?? cur[i] ?? '')));
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
     // 자재 규격이 바뀌었고 생산량이 있으면 BOM 차감을 옛 규격에서 되돌리고 새 규격에 적용
-    const qtyNow = Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0;
+    const qtyNow = bomQty(Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0);
     if (qtyNow) {
       const oldObj = {}; headers.forEach((h, i) => oldObj[h] = cur[i] || '');
       const newObj = {}; headers.forEach((h, i) => newObj[h] = values[i] || '');
@@ -470,7 +474,7 @@ app.delete('/api/production/:machine/:row', requireAuth, async (req, res) => {
     const { obj } = await readProdRow(req.session, m, row);
     const qty = Number(String(obj['생산량'] || '').replace(/,/g, '')) || 0;
     await deleteSheetRow(req.session, m.tab, row);
-    if (qty) await bomLog(req.session, m.tab, row, bomMaterials(m, obj), -qty, '작업일보 삭제 - 차감 되돌림');
+    if (bomQty(qty)) await bomLog(req.session, m.tab, row, bomMaterials(m, obj), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
     if (qty && obj['작업지시번호']) await adjustWorkOrderQty(req.session, obj['작업지시번호'], -qty).catch(() => null);
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
