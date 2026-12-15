@@ -373,6 +373,7 @@ window.openProdForm=(m,row,copy,preset)=>{
   const filmName = film2?'필름1':'필름';
   openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${edit?row:'null'})">
   ${woSelectHtml(r['작업지시번호'],'prod')}
+  <div class="wo-ref" id="wo-ref"></div>
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
   ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처', r['알루미늄거래처'])}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격', r['알루미늄규격'])}<div class="stock-line" id="stock-알루미늄규격"></div><label>알루미늄 Lot</label><input name="알루미늄Lot" value="${esc(r['알루미늄Lot'])}">
@@ -394,13 +395,23 @@ window.openProdForm=(m,row,copy,preset)=>{
   form.querySelector('[name="품목"]').addEventListener('change', applyRecipe);
   form.querySelector('[name="규격"]').addEventListener('change', applyRecipe);
   const woSel=form.querySelector('#wo-select');
+  const showWoRef=o=>{
+    const el=form.querySelector('#wo-ref'); if(!el) return;
+    const parts=[];
+    if(o&&o['세분화규격']) parts.push('세분화 규격: '+o['세분화규격']);
+    if(o&&o['비고']) parts.push('작업지시 비고: '+o['비고']);
+    el.textContent=parts.join(' · '); el.style.display=parts.length?'':'none';
+  };
   if(woSel) woSel.addEventListener('change',()=>{
-    const o=workOrders.find(x=>x['번호']===woSel.value); if(!o) return;
+    const o=workOrders.find(x=>x['번호']===woSel.value);
+    showWoRef(o||null);
+    if(!o) return;
     form.querySelector('[name="거래처"]').value=o['거래처'];
     form.querySelector('[name="품목"]').value=o['제품'];
     form.querySelector('[name="규격"]').value=o['규격'];
     applyRecipe(); refreshStockLines(form);
   });
+  showWoRef((r['작업지시번호']&&workOrders.find(x=>x['번호']===r['작업지시번호']))||(r['세분화규격']||r['작업지시비고']?{세분화규격:r['세분화규격']||'',비고:r['작업지시비고']||''}:null));
   form.querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>refreshStockLines(form)));
   if(r['품목']&&r['규격']) applyRecipe();
   refreshStockLines(form);
@@ -469,13 +480,13 @@ async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td>${esc(o['규격'])}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td>${esc(o['규격'])}</td><td>${esc(o['세분화규격'])}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'<b>ASAP</b>'}</td><td>${woBadge(o['상태'])}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
   ${searchBox('검색: 번호, 거래처, 제품, 규격 등')}</div>
   <p style="color:#667085">작업지시를 누르면 호기를 골라 생산 입력을 시작합니다.</p>
-  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th>규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>관리</th></tr></thead>
+  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th>규격</th><th>세분화 규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 window.openWoForm=row=>{
@@ -483,6 +494,7 @@ window.openWoForm=row=>{
   openModal(`<h3>작업지시 ${row?'수정':'입력'}</h3><form onsubmit="return submitWo(event,${row||'null'})">
   ${row?`<p style="color:#667085">${esc(o['번호']||'')} · 생산 수량 ${numFmt(o['생산수량'])}M · ${esc(o['상태']||'대기')}</p>`:''}
   ${dl('거래처',lists['거래처']||[],'거래처',o['거래처']||'')}${dl('제품',lists['품목']||[],'제품',o['제품']||'')}${dl('규격',lists['제품규격']||[],'규격',o['규격']||'')}
+  <label>세분화 규격 (작업 참고사항)</label><input name="세분화규격" value="${esc(o['세분화규격']||'')}" placeholder="예: 세부 치수·조건 등 작업자가 참고할 내용">
   <label>계획 수량(M)</label><input type="number" name="계획수량" min="0" value="${esc(String(o['계획수량']??'').replace(/,/g,''))}">
   <label>납품일자 (비우면 ASAP)</label><input type="date" name="납품일자" value="${esc(String(o['납품일자']||'').slice(0,10))}">
   ${row?'':`<label>상태</label><select name="상태"><option>대기</option><option>보류</option></select>`}
@@ -495,14 +507,14 @@ window.submitWo=async(e,row)=>{ e.preventDefault(); const b=formData(e.target);
 window.openMachineSelect=number=>{
   const o=workOrders.find(x=>x['번호']===number);
   if(o && ['작업완료','출고완료','보류'].includes(o['상태'])){ alert(o['번호']+'은(는) '+o['상태']+' 상태라 새로 작업할 수 없습니다.'); return; }
-  openModal(`<h3>몇 호기에서 작업하시겠습니까?</h3><p>${esc(number)}${o?' · '+esc(o['거래처'])+' '+esc(o['제품'])+' '+esc(o['규격']):''}</p>
+  openModal(`<h3>몇 호기에서 작업하시겠습니까?</h3><p>${esc(number)}${o?' · '+esc(o['거래처'])+' '+esc(o['제품'])+' '+esc(o['규격'])+(o['세분화규격']?' · 세분화 규격: '+esc(o['세분화규격']):'')+(o['비고']?' · 비고: '+esc(o['비고']):''):''}</p>
   <div class="machine-pick">${['2','5','3'].map(m=>`<button class="primary" onclick="startWoProduction('${m}','${esc(number)}')">${m}호기</button>`).join('')}</div>
   <button onclick="closeModal()">취소</button>`);
 };
 window.startWoProduction=async(m,number)=>{
   closeModal(); state.page=m; state.machine=m; state.tab='prod'; await render();
   const o=workOrders.find(x=>x['번호']===number)||{};
-  openProdForm(m,null,false,{작업지시번호:number,거래처:o['거래처'],품목:o['제품'],규격:o['규격']});
+  openProdForm(m,null,false,{작업지시번호:number,거래처:o['거래처'],품목:o['제품'],규격:o['규격'],세분화규격:o['세분화규격']||'',작업지시비고:o['비고']||''});
 };
 window.openWoPopup=async number=>{
   if(!workOrders.length) await loadWorkOrders();
@@ -511,6 +523,7 @@ window.openWoPopup=async number=>{
   openModal(`<h3>${esc(o['번호'])}</h3>
   <table class="wo-detail"><tr><th>거래처</th><td>${esc(o['거래처'])}</td></tr>
   <tr><th>제품</th><td>${esc(o['제품'])}</td></tr><tr><th>규격</th><td>${esc(o['규격'])}</td></tr>
+  ${o['세분화규격']?`<tr><th>세분화 규격</th><td>${esc(o['세분화규격'])}</td></tr>`:''}
   <tr><th>계획 수량</th><td>${numFmt(o['계획수량'])}M</td></tr><tr><th>생산 수량</th><td>${numFmt(o['생산수량'])}M</td></tr>
   <tr><th>납품일자</th><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td></tr>
   <tr><th>상태</th><td>${woBadge(o['상태'])}</td></tr>${o['비고']?`<tr><th>비고</th><td>${esc(o['비고'])}</td></tr>`:''}</table>

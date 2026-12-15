@@ -107,6 +107,8 @@ body.dark .pill.active{background:#e9ecef;color:#14181f}
 body.dark .wo-row:hover{background:#173a5e}
 .machine-pick{display:flex;gap:8px;margin:16px 0}.machine-pick button{flex:1}
 .wo-detail{width:100%;min-width:0}.wo-detail th{width:110px}
+.wo-ref{margin-top:8px;padding:8px 10px;border:1px solid #a5d8ff;border-radius:8px;background:#e7f5ff;color:#1864ab;font-size:14px;font-weight:600}
+body.dark .wo-ref{background:#173a5e;border-color:#1c5a8a;color:#a5d8ff}
 .st-done{background:#e6fcf5;color:#087f5b;border-color:#96f2d7}
 .st-shipped{background:#e7f5ff;color:#1864ab;border-color:#a5d8ff}
 .st-ing{background:#fff4e6;color:#d9480f;border-color:#ffd8a8}
