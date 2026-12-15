@@ -248,15 +248,15 @@ function menu(){
   const low=invItems.filter(x=>x.stock<3000).length;
   return `<aside class="sidebar"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div></div>
   ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${sideIcon(icon)}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
-  ${syncBlockHtml()}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
   <button onclick="toggleDark()">${sideIcon(document.body.classList.contains('dark')?'sun':'moon')}${document.body.classList.contains('dark')?'밝은 모드':'다크 모드'}</button>
-  <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
+  <a href="/auth/logout"><button>로그아웃</button></a></div>
+  ${syncBlockHtml()}</aside>`;
 }
 
 function syncTimeText(){
   if(!syncInfo) return '';
-  if(syncInfo.needsMigration) return '시트에서 가져오기를 누르면 이관이 시작됩니다';
+  if(syncInfo.needsMigration) return '새로고침을 누르면 이관이 시작됩니다';
   if(!syncInfo.lastSyncAt) return '아직 동기화한 적 없음';
   const d=new Date(syncInfo.lastSyncAt);
   const parts=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(d);
@@ -269,8 +269,7 @@ function syncBlockHtml(){
   if(!syncInfo||!syncInfo.configured) return '';
   const conflicts=(syncInfo.conflicts||[]).length;
   return `<div class="side-sync">
-    <button onclick="runSync('push')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'시트에 반영'}</button>
-    <button onclick="runSync('pull')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'시트에서 가져오기'}</button>
+    <button onclick="runSync('both')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'새로고침'}</button>
     ${conflicts?`<button class="side-sync-conflict" onclick="openSyncConflicts()">충돌 ${conflicts}건 해결</button>`:''}
     <div class="side-sync-time">${esc(syncTimeText())}</div>
   </div>`;
