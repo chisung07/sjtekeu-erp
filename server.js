@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { google } = require('googleapis');
+const db = require('./db');
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -71,12 +72,15 @@ function oauthClient() {
 const configured = () => Boolean(CLIENT_ID && CLIENT_SECRET && SHEET_ID);
 
 // ---- 인증 ----
-app.get('/auth/google', (req, res) => {
+app.get('/auth/google', async (req, res) => {
   if (!configured()) return res.status(503).send('Google 로그인이 아직 설정되지 않았습니다. 관리자가 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / BASE_URL을 설정해야 합니다.');
   const state = crypto.randomBytes(16).toString('hex');
+  // DB 전환(이관 완료) 후에는 시트 권한을 요청하지 않는다. 동기화는 서비스 계정이 한다.
+  // 이관 전/DB 없음 폴백에서는 기존처럼 시트 권한으로 로그인한 계정이 시트를 읽고 쓴다.
+  const dbMode = await db.dbReady().catch(() => false);
   const url = oauthClient().generateAuthUrl({
-    access_type: 'offline', prompt: 'consent select_account', state, // consent를 넣어야 매번 refresh token을 받아 1시간 뒤에도 로그인이 유지됨
-    scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/spreadsheets'],
+    access_type: dbMode ? 'online' : 'offline', prompt: dbMode ? 'select_account' : 'consent select_account', state,
+    scope: dbMode ? ['openid', 'email', 'profile'] : ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/spreadsheets'],
     // hd는 Google Workspace 도메인일 때만 힌트로 쓴다. gmail.com에는 hd를 넣지 않는다.
     ...(ALLOWED_DOMAINS.length === 1 && ALLOWED_DOMAINS[0] !== 'gmail.com' ? { hd: ALLOWED_DOMAINS[0] } : {}),
   });
@@ -93,9 +97,11 @@ app.get('/auth/google/callback', async (req, res) => {
     const email = (p.email || '').toLowerCase();
     const domain = email.split('@')[1] || '';
     // 허용된 도메인의 Google 계정만 허용 (기본 gmail.com).
-    if (!p.email_verified || !ALLOWED_DOMAINS.includes(domain)) {
-      return res.status(403).send(`허용되지 않은 계정입니다 (${email}). Google 계정(@${ALLOWED_DOMAINS.join(', @')})으로 로그인해야 합니다.`);
+    const allowedEmails = (process.env.ALLOWED_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    if (!p.email_verified || !ALLOWED_DOMAINS.includes(domain) || (allowedEmails.length && !allowedEmails.includes(email))) {
+      return res.status(403).send(`허용되지 않은 계정입니다 (${email}). 승인된 Google 계정으로 로그인해야 합니다.`);
     }
+    db.recordLogin(email, p.name || email);
     const cookie = encryptSession({ email, name: p.name || email, accessToken: tokens.access_token, refreshToken: tokens.refresh_token || null, expiresAt: tokens.expiry_date || null });
     res.setHeader('Set-Cookie', `erp_sid=${cookie}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 86400}${BASE_URL ? '; Secure' : ''}`);
     res.redirect('/');
@@ -105,11 +111,53 @@ app.get('/auth/logout', (req, res) => {
   res.setHeader('Set-Cookie', 'erp_sid=; HttpOnly; Path=/; Max-Age=0');
   res.redirect('/');
 });
-app.get('/api/me', (req, res) => {
+app.get('/api/me', async (req, res) => {
   const s = getSession(req);
-  res.json({ ok: true, configured: configured(), loggedIn: !!s, email: s ? s.email : null, name: s ? s.name : null, allowedDomain: ALLOWED_DOMAIN });
+  let sync = { configured: !!db.DATABASE_URL, dbMode: false, needsMigration: !!db.DATABASE_URL, lastSyncAt: null, conflicts: [] };
+  if (s && db.DATABASE_URL) { try { sync = await db.syncStatus(); } catch (e) { sync.error = e.message; } }
+  res.json({ ok: true, configured: configured(), loggedIn: !!s, email: s ? s.email : null, name: s ? s.name : null, allowedDomain: ALLOWED_DOMAIN, sync });
 });
 app.get('/api/config', (req, res) => res.json({ ok: true, configured: configured(), allowedDomain: ALLOWED_DOMAIN, sheetId: SHEET_ID, baseUrl: BASE_URL || null }));
+
+
+// ---- DB 우선 API + 시트 동기화 ----
+// DATABASE_URL이 있고 이관이 끝나면 아래 API는 DB에서 처리한다. 아니면 기존 시트 핸들러로 넘어간다.
+app.get('/api/sync/status', requireAuth, async (req, res) => {
+  try { res.json({ ok: true, ...(await db.syncStatus()) }); }
+  catch (e) { res.status(502).json({ ok: false, error: e.message }); }
+});
+app.post('/api/sync', requireAuth, async (req, res) => {
+  const direction = ['pull', 'push', 'both'].includes(req.body.direction) ? req.body.direction : 'both';
+  try { const r = await db.runSync(direction); res.json({ ok: true, ...r, status: await db.syncStatus() }); }
+  catch (e) { res.status(e.conflicts ? 409 : 502).json({ ok: false, error: e.message, conflicts: e.conflicts || 0 }); }
+});
+// 30분 자동 동기화 호출용 (QStash/Vercel Cron). CRON_SECRET이 맞아야 한다.
+async function cronSync(req, res) {
+  const secret = process.env.CRON_SECRET || '';
+  const given = req.headers['x-cron-secret'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.query.secret || '';
+  if (!secret || given !== secret) return res.status(401).json({ ok: false, error: 'CRON_SECRET이 올바르지 않습니다.' });
+  try { const r = await db.runSync('both'); res.json({ ok: true, ...r }); }
+  catch (e) { res.status(e.conflicts ? 409 : 502).json({ ok: false, error: e.message, conflicts: e.conflicts || 0 }); }
+}
+app.get('/api/sync/run', cronSync);
+app.post('/api/sync/run', cronSync);
+app.post('/api/sync/conflicts/:id/resolve', requireAuth, async (req, res) => {
+  if (!['db', 'sheet'].includes(req.body.choice)) return res.status(400).json({ ok: false, error: 'choice는 db 또는 sheet입니다.' });
+  try { await db.resolveConflict(Number(req.params.id), req.body.choice); res.json({ ok: true, status: await db.syncStatus() }); }
+  catch (e) { res.status(502).json({ ok: false, error: e.message }); }
+});
+app.use('/api', async (req, res, next) => {
+  if (req.path.startsWith('/sync') || req.path === '/me' || req.path === '/config' || req.path === '/health') return next();
+  try {
+    if (await db.dbReady()) {
+      const s = getSession(req);
+      if (!s) return res.status(401).json({ ok: false, error: 'Google 계정으로 로그인해야 사용할 수 있습니다.' });
+      req.session = s;
+      return db.handleDbApi(req, res);
+    }
+  } catch (e) { console.error(e); return res.status(502).json({ ok: false, error: '데이터베이스에 연결하지 못했습니다: ' + e.message }); }
+  next();
+});
 
 // ---- Sheets ----
 function rawSheetsClient(sess) {
@@ -121,6 +169,27 @@ function rawSheetsClient(sess) {
 // "Range ('5호기'!R4) exceeds grid limits" 오류가 난다. 2호기 P열·3호기 W열·출고 H열 등
 // 모든 values.update/append 쓰기가 이 검사를 거친다.
 const gridCache = new Map(); // tab -> { cols, rows } 이미 충분하다고 확인한 크기
+// 속도: 스프레드시트 메타데이터(탭 목록·sheetId·그리드 크기)를 캐시한다.
+// 저장할 때마다 spreadsheets.get을 반복하던 왕복을 없앤다. 탭 구조는 거의 바뀌지 않는다.
+const META_TTL = 10 * 60 * 1000;
+const sheetMetaCache = new Map(); // email -> { t, sheets, promise }
+const ensuredTabs = new Map(); // tab -> 확인 시각 (탭 존재·헤더 확인을 매번 반복하지 않음)
+function tabEnsured(tab) { const t = ensuredTabs.get(tab); return !!t && Date.now() - t < META_TTL; }
+async function getSheetsMeta(sess, force = false) {
+  const key = sess.email || '';
+  const hit = sheetMetaCache.get(key);
+  if (!force && hit && hit.sheets && Date.now() - hit.t < META_TTL) return hit.sheets;
+  if (!force && hit && hit.promise) return hit.promise;
+  const promise = (async () => {
+    const meta = await rawSheetsClient(sess).spreadsheets.get({ spreadsheetId: SHEET_ID, fields: 'sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))' });
+    const sheets = meta.data.sheets || [];
+    sheets.forEach(sh => { const g = sh.properties.gridProperties || {}; gridCache.set(sh.properties.title, { cols: g.columnCount || 0, rows: g.rowCount || 0 }); });
+    sheetMetaCache.set(key, { t: Date.now(), sheets });
+    return sheets;
+  })();
+  sheetMetaCache.set(key, { t: hit ? hit.t : 0, sheets: hit ? hit.sheets : null, promise });
+  try { return await promise; } catch (e) { sheetMetaCache.delete(key); throw e; }
+}
 function colIndex(letters) { let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
 function parseRangeGrid(range, values) {
   const bang = String(range || '').lastIndexOf('!');
@@ -150,8 +219,7 @@ async function ensureGrid(sess, range, values, expandRows = true) {
   const cached = gridCache.get(need.tab);
   if (cached && cached.cols >= need.maxCol && cached.rows >= needRows) return;
   const sheets = rawSheetsClient(sess);
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
-  const sh = (meta.data.sheets || []).find(x => x.properties.title === need.tab);
+  const sh = (await getSheetsMeta(sess)).find(x => x.properties.title === need.tab);
   if (!sh) return; // 탭이 없으면 원래 쓰기에서 오류가 나도록 둔다 (ensureTab이 따로 처리)
   const grid = sh.properties.gridProperties || {};
   const cols = grid.columnCount || 0, rows = grid.rowCount || 0;
@@ -174,16 +242,77 @@ function sheetsClient(sess) {
     await ensureGrid(sess, params.range, params.requestBody && params.requestBody.values, false);
     return origAppend(params);
   };
+  const origBatch = sheets.spreadsheets.values.batchUpdate.bind(sheets.spreadsheets.values);
+  sheets.spreadsheets.values.batchUpdate = async params => {
+    for (const d of (params.requestBody && params.requestBody.data) || []) await ensureGrid(sess, d.range, d.values);
+    return origBatch(params);
+  };
   return sheets;
 }
-// 속도: 시트 읽기 캐시 (짧은 TTL). 쓰기 요청이 오면 전부 무효화해 낡은 데이터를 보지 않는다.
+// 속도: 새 행 삽입(insertDimension)과 값 쓰기(updateCells)를 한 번의 batchUpdate로 처리한다.
+// 기존에는 메타 조회 + 행 삽입 + 값 쓰기(+작업지시번호 쓰기)로 3~4번 왕복했다.
+function cellData(v) {
+  if (v === '' || v == null) return {};
+  if (typeof v === 'number') return { userEnteredValue: { numberValue: v } };
+  const str = String(v);
+  const dm = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dm) { // USER_ENTERED와 같게 날짜로 저장
+    const serial = Date.UTC(+dm[1], +dm[2] - 1, +dm[3]) / 86400000 + 25569;
+    return { userEnteredValue: { numberValue: serial }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } };
+  }
+  if (/^-?\d+(\.\d+)?$/.test(str)) return { userEnteredValue: { numberValue: Number(str) } };
+  return { userEnteredValue: { stringValue: str } };
+}
+async function insertRowWithValues(sess, tab, row, values) {
+  const sh = (await getSheetsMeta(sess)).find(x => x.properties.title === tab);
+  if (!sh) throw new Error(tab + ' 탭을 찾지 못했습니다.');
+  const sheetId = sh.properties.sheetId;
+  const grid = sh.properties.gridProperties || {};
+  const cols = grid.columnCount || 0;
+  const requests = [];
+  if (cols < values.length) requests.push({ appendDimension: { sheetId, dimension: 'COLUMNS', length: values.length - cols } });
+  requests.push({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row }, inheritFromBefore: false } });
+  requests.push({ updateCells: { range: { sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: 0, endColumnIndex: values.length },
+    rows: [{ values: values.map(cellData) }], fields: 'userEnteredValue,userEnteredFormat.numberFormat' } });
+  await rawSheetsClient(sess).spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests } });
+  const gc = gridCache.get(tab) || { cols, rows: grid.rowCount || 0 };
+  gridCache.set(tab, { cols: Math.max(gc.cols, values.length), rows: gc.rows + 1 });
+}
+// 속도: 시트 읽기 캐시 (짧은 TTL).
+// 예전에는 쓰기 요청이 오면 캐시를 먼저 전부 비워서, 저장 핸들러 안의 조회(번호 부여·작업지시 찾기)와
+// 저장 직후 목록 재조회가 전부 시트 왕복이 됐다. 이제는 쓰기가 성공한 뒤 관련 탭 캐시만 지운다.
 const readCache = new Map();
 const READ_TTL = 20000;
-app.use((req, res, next) => { if (req.method !== 'GET') readCache.clear(); next(); });
-async function readRange(sess, range) {
+function invalidateReadCache(tabs) {
+  for (const key of [...readCache.keys()]) {
+    const range = key.split('|').slice(2).join('|');
+    if (tabs.some(t => range.startsWith(t + '!'))) readCache.delete(key);
+  }
+}
+app.use((req, res, next) => {
+  if (req.method === 'GET') return next();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    const p = req.path || '';
+    let tabs = null; // null이면 전부
+    const prod = p.match(/^\/api\/(?:production|workdata)\/(\d)/) || (p === '/api/production' || p === '/api/workdata' ? [null, req.body && req.body.machine] : null);
+    if (prod && MACHINES[prod[1]]) { const m = MACHINES[prod[1]]; tabs = [m.tab, m.workTab, 'BOM차감', '작업지시', '재고', '성적서']; }
+    else if (p.startsWith('/api/workorders')) tabs = ['작업지시'];
+    else if (p.startsWith('/api/movements')) tabs = ['입고', '출고', '작업지시', '재고', '성적서'];
+    else if (p.startsWith('/api/inspection')) tabs = ['설비점검'];
+    else if (p.startsWith('/api/lists')) tabs = ['입력목록'];
+    else if (p.startsWith('/api/raji')) tabs = ['성적서'];
+    else if (p.startsWith('/api/inventory')) tabs = ['재고'];
+    if (tabs) invalidateReadCache(tabs); else readCache.clear();
+  });
+  next();
+});
+async function readRange(sess, range, opts = {}) {
   const key = SHEET_ID + '|' + (sess.email || '') + '|' + range;
-  const hit = readCache.get(key);
-  if (hit && Date.now() - hit.t < READ_TTL) return hit.v;
+  if (!opts.fresh) {
+    const hit = readCache.get(key);
+    if (hit && Date.now() - hit.t < READ_TTL) return hit.v;
+  }
   const r = await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range });
   const v = r.data.values || [];
   readCache.set(key, { t: Date.now(), v });
@@ -219,7 +348,7 @@ app.post('/api/lists', requireAuth, async (req, res) => {
   if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
   try {
     const letter = col(colIdx);
-    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`, { fresh: true });
     if (v.some(r => String(r[0] || '').trim() === value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
     let row = v.findIndex(r => !String(r[0] || '').trim());
     row = row === -1 ? v.length + 2 : row + 2;
@@ -232,7 +361,7 @@ app.delete('/api/lists', requireAuth, async (req, res) => {
   if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
   try {
     const letter = col(colIdx);
-    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`);
+    const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`, { fresh: true });
     const idx = v.findIndex(r => String(r[0] || '').trim() === value);
     if (idx === -1) return res.status(404).json({ ok: false, error: '항목을 찾지 못했습니다.' });
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${idx + 2}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['']] } });
@@ -259,11 +388,9 @@ app.post('/api/production', requireAuth, async (req, res) => {
   const headers = prodHeaders(m);
   const values = headers.map(h => ['생산량','생산Lot','비고'].includes(h) ? '' : (b[h] || '')); // 생산량·비고는 목록에서 즉석 입력, 생산Lot은 쓰지 않음
   try {
-    const sheets = sheetsClient(req.session);
-    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.tab).properties.sheetId;
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: m.firstRow - 1, endIndex: m.firstRow }, inheritFromBefore: false } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
-    if (b['작업지시번호']) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.woCol)}${m.firstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['작업지시번호']]] } });
+    const full = Array.from({ length: m.woCol }, (_, i) => values[i] ?? '');
+    full[m.woCol - 1] = b['작업지시번호'] || '';
+    await insertRowWithValues(req.session, m.tab, m.firstRow, full);
     res.json({ ok: true, row: m.firstRow, note: '시트 맨 위에 행이 추가됐습니다. 생산량은 목록에서 따로 입력하세요.' });
   } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
 });
@@ -286,12 +413,14 @@ function bomMaterials(m, rowObj) {
   return out;
 }
 async function ensureBomTab(sess) {
+  if (tabEnsured(BOM_TAB)) return;
   const sheets = sheetsClient(sess);
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
-  if (!meta.data.sheets.find(x => x.properties.title === BOM_TAB)) {
+  if (!(await getSheetsMeta(sess)).find(x => x.properties.title === BOM_TAB)) {
     await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: BOM_TAB } } }] } });
+    sheetMetaCache.delete(sess.email || '');
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${BOM_TAB}!A1:G1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [BOM_HEADERS] } });
   }
+  ensuredTabs.set(BOM_TAB, Date.now());
 }
 async function bomLog(sess, machineName, sheetRow, materials, delta, note) {
   if (!delta || !materials.length) return [];
@@ -339,10 +468,14 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
   if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
   try {
     const sheets = sheetsClient(req.session);
-    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}` })).data.values?.[0] || [];
+    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.woCol)}${row}` })).data.values?.[0] || [];
     const headers = prodHeaders(m);
     const values = headers.map((h, i) => h === '생산Lot' ? '' : (['생산량','비고'].includes(h) ? (cur[i] || '') : (b[h] ?? cur[i] ?? '')));
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    const woNum = b['작업지시번호'] ?? cur[m.woCol - 1] ?? '';
+    await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { valueInputOption: 'USER_ENTERED', data: [
+      { range: `${m.tab}!A${row}:${col(m.ncols)}${row}`, values: [values] },
+      { range: `${m.tab}!${col(m.woCol)}${row}`, values: [[woNum]] },
+    ] } });
     // 자재 규격이 바뀌었고 생산량이 있으면 BOM 차감을 옛 규격에서 되돌리고 새 규격에 적용
     const qtyNow = bomQty(Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0);
     if (qtyNow) {
@@ -354,8 +487,6 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
         await bomLog(req.session, m.tab, row, newM, qtyNow, '수정으로 재차감');
       }
     }
-    const woNum = b['작업지시번호'] ?? cur[m.woCol - 1] ?? '';
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.woCol)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[woNum]] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
@@ -375,10 +506,7 @@ app.post('/api/workdata', requireAuth, async (req, res) => {
   const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고'];
   const values = headers.map(h => b[h] || '');
   try {
-    const sheets = sheetsClient(req.session);
-    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.workTab).properties.sheetId;
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: m.workFirstRow - 1, endIndex: m.workFirstRow }, inheritFromBefore: false } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${m.workFirstRow}:${col(m.workCols)}${m.workFirstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    await insertRowWithValues(req.session, m.workTab, m.workFirstRow, values);
     res.json({ ok: true, row: m.workFirstRow });
   } catch (e) { res.status(502).json({ ok: false, error: '작업데이터를 저장하지 못했습니다: ' + e.message }); }
 });
@@ -420,10 +548,7 @@ app.post('/api/movements', requireAuth, async (req, res) => {
   const tab = req.body.type === 'out' ? '출고' : '입고';
   const b = req.body; if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null) return res.status(400).json({ ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
   try {
-    const sheets = sheetsClient(req.session);
-    const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === tab).properties.sheetId;
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 2, endIndex: 3 }, inheritFromBefore: false } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A3:H3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] || '', b['작업상태'] || '', b['작업지시번호'] || '']] } });
+    await insertRowWithValues(req.session, tab, 3, [b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] || '', b['작업상태'] || '', b['작업지시번호'] || '']);
     if (tab === '출고' && b['작업지시번호']) await completeWorkOrderShipment(req.session, b['작업지시번호'], b['날짜']).catch(() => null);
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '입출고를 저장하지 못했습니다: ' + e.message }); }
@@ -468,15 +593,14 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
 const INSP_TAB = '설비점검';
 const INSP_HEADERS = ['날짜','설비','점검항목','상태','비고'];
 async function ensureInspTab(sess) {
+  const found = (await getSheetsMeta(sess)).find(x => x.properties.title === INSP_TAB);
+  if (found) { ensuredTabs.set(INSP_TAB, Date.now()); return found.properties.sheetId; }
   const sheets = sheetsClient(sess);
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
-  const found = meta.data.sheets.find(x => x.properties.title === INSP_TAB);
-  if (!found) {
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: INSP_TAB } } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A1:E1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS] } });
-    return (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(x => x.properties.title === INSP_TAB).properties.sheetId;
-  }
-  return found.properties.sheetId;
+  const r = await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: INSP_TAB } } }] } });
+  sheetMetaCache.delete(sess.email || '');
+  await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A1:E1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS] } });
+  ensuredTabs.set(INSP_TAB, Date.now());
+  return r.data.replies?.[0]?.addSheet?.properties?.sheetId;
 }
 app.get('/api/inspection', requireAuth, async (req, res) => {
   try {
@@ -490,10 +614,8 @@ app.post('/api/inspection', requireAuth, async (req, res) => {
   const b = req.body;
   if (!b['날짜'] || !b['설비'] || !b['점검항목']) return res.status(400).json({ ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
   try {
-    const sheets = sheetsClient(req.session);
-    const sheetId = await ensureInspTab(req.session);
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: 2 }, inheritFromBefore: false } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A2:E2`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
+    await ensureInspTab(req.session);
+    await insertRowWithValues(req.session, INSP_TAB, 2, INSP_HEADERS.map(h => b[h] || ''));
     res.json({ ok: true, row: 2 });
   } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 저장하지 못했습니다: ' + e.message }); }
 });
@@ -502,7 +624,6 @@ app.put('/api/inspection/:row', requireAuth, async (req, res) => {
   if (!Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
   if (!b['날짜'] || !b['설비'] || !b['점검항목']) return res.status(400).json({ ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
   try {
-    await ensureInspTab(req.session);
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${INSP_TAB}!A${row}:E${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [INSP_HEADERS.map(h => b[h] || '')] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '설비점검을 수정하지 못했습니다: ' + e.message }); }
@@ -522,8 +643,7 @@ app.patch('/api/inventory/adjust', requireAuth, async (req, res) => {
 // ---- 삭제 ----
 async function deleteSheetRow(sess, tab, row) {
   const sheets = sheetsClient(sess);
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
-  const sh = meta.data.sheets.find(x => x.properties.title === tab);
+  const sh = (await getSheetsMeta(sess)).find(x => x.properties.title === tab);
   if (!sh) throw new Error(tab + ' 탭을 찾지 못했습니다.');
   await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ deleteDimension: { range: { sheetId: sh.properties.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] } });
 }
@@ -562,13 +682,15 @@ app.delete('/api/inspection/:row', requireAuth, async (req, res) => {
 const RECIPE_TAB = '레시피';
 const RECIPE_SEED = [["612#ALGCPE(1차)", "40*850", "40*850", "612#847", "20*845"], ["612#ALGCPE", "40*850", "1차 반제품", "", "40*840"], ["612#ALGCPE(1차)", "40*1020", "40*1020", "612#1015", "20*1015"], ["612#ALGCPE", "40*1020", "1차 반제품", "", "40*1010"], ["612#ALGCPE", "40*885", "40*885", "612#882", "20*880"], ["612#ALGCPE(1차)", "40*885", "1차 반제품", "", "40*875"], ["ALPE", "100*500", "100*500", "", "40*495"], ["ALPE", "100*700", "100*700", "", "40*695"], ["ALPE", "200*700", "200*700", "", "40*695"], ["612#ALGCPE(1차)", "10*1220", "6*1220", "612#1215", "20*1215"], ["612#ALGCPE", "10*1220", "1차 반제품", "", "30*1210"], ["611#ALGC", "10*1005", "6*1005", "611#1003", "20*1000"], ["618-10", "10*1005", "6*1020", "618#1005", "20*1000"], ["ALPE", "35*1250", "35*1250", "", "38*1240"], ["312#ALGC", "10*1020", "6*1020", "612#1015", "20*1015"], ["312#ALGC", "10*1090", "6*1090", "611#1085", "20*1085"], ["611#ALGC", "10*1020", "6*1020", "611#1015", "20*1015"], ["312#ALGC(삼성전자)", "10*1020", "6*1020", "612#1015", "30*1015"], ["612#ALGC", "10*1220", "6*1220", "612#1215", "20*1215"], ["612#ALGC", "10*1225", "6*1225", "612#1215", "20*1215"], ["612#ALGC", "10*1245", "6*1245", "612#1240", "20*1240"], ["612#ALGC", "40*1020", "40*1020", "612#1015", "20*1015"], ["ALPE+장섬유", "100*750", "100*750", "장섬유750", "35*745"], ["309#ALGC", "10*1020", "6*1020", "309#1015", "20*1015"], ["612#ALGC", "10*1020", "6*1020", "612#1015", "20*1015"], ["612#ALGC", "10*1030", "6*1020", "612#1025", "20*1025"]];
 async function ensureRecipeTab(sess) {
+  if (tabEnsured(RECIPE_TAB)) return;
   const sheets = sheetsClient(sess);
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
-  if (!meta.data.sheets.find(x => x.properties.title === RECIPE_TAB)) {
+  if (!(await getSheetsMeta(sess)).find(x => x.properties.title === RECIPE_TAB)) {
     await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: RECIPE_TAB } } }] } });
+    sheetMetaCache.delete(sess.email || '');
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${RECIPE_TAB}!A1:E${RECIPE_SEED.length + 1}`, valueInputOption: 'USER_ENTERED',
       requestBody: { values: [['품목','제품규격','알루미늄규격','유리섬유규격','필름규격'], ...RECIPE_SEED] } });
   }
+  ensuredTabs.set(RECIPE_TAB, Date.now());
 }
 app.get('/api/recipes', requireAuth, async (req, res) => {
   try {
@@ -583,30 +705,22 @@ app.get('/api/recipes', requireAuth, async (req, res) => {
 const numVal = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
 function todayKST() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()); }
 async function sheetIdOf(sess, tab) {
-  const meta = await sheetsClient(sess).spreadsheets.get({ spreadsheetId: SHEET_ID });
-  const sh = meta.data.sheets.find(x => x.properties.title === tab);
+  const sh = (await getSheetsMeta(sess)).find(x => x.properties.title === tab);
   return sh ? sh.properties.sheetId : null;
 }
 async function ensureTab(sess, tab, headers) {
-  const sheets = sheetsClient(sess);
   let id = await sheetIdOf(sess, tab);
   if (id == null) {
-    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: tab } } }] } });
+    const sheets = sheetsClient(sess);
+    const r = await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: tab } } }] } });
+    sheetMetaCache.delete(sess.email || '');
     if (headers) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A1:${col(headers.length)}1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [headers] } });
-    id = await sheetIdOf(sess, tab);
+    id = r.data.replies?.[0]?.addSheet?.properties?.sheetId ?? await sheetIdOf(sess, tab);
   }
   return id;
 }
-async function insertRowAt(sess, tab, row) {
-  const sheets = sheetsClient(sess);
-  const sheetId = await sheetIdOf(sess, tab);
-  await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row }, inheritFromBefore: false } }] } });
-}
 async function writeRow(sess, tab, row, values) {
   await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:${col(values.length)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
-}
-async function writeCell(sess, tab, colIdx, row, value) {
-  await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!${col(colIdx)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[value]] } });
 }
 
 // ---- 입고·출고구분 연동 ----
@@ -649,12 +763,15 @@ app.get('/api/categories', requireAuth, async (req, res) => {
 const WO_TAB = '작업지시';
 const WO_FIRST_ROW = 4;
 async function ensureWoTab(sess) {
+  if (tabEnsured(WO_TAB)) return;
   await ensureTab(sess, WO_TAB, null);
   const head = (await readRange(sess, `${WO_TAB}!A3:L3`))[0] || [];
-  const sheets = sheetsClient(sess);
-  if (!head[0]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!A3:H3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['거래처명','날짜','품명','규격','수량','납기일','출고일','비고']] } });
-  if (!head[8] || !head[9] || !head[10]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!I3:K3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['번호','생산수량','상태']] } });
-  if (!head[11]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!L3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['세분화규격']] } });
+  const defaults = ['거래처명','날짜','품명','규격','수량','납기일','출고일','비고','번호','생산수량','상태','세분화규격'];
+  if (defaults.some((d, i) => !head[i])) {
+    const merged = defaults.map((d, i) => head[i] || d);
+    await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!A3:L3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [merged] } });
+  }
+  ensuredTabs.set(WO_TAB, Date.now());
 }
 function woStatus(o) {
   if (o['상태']) return o['상태'];
@@ -663,9 +780,9 @@ function woStatus(o) {
   if (numVal(o['생산수량']) > 0) return '작업중';
   return '대기';
 }
-async function readWorkOrders(sess) {
+async function readWorkOrders(sess, opts = {}) {
   await ensureWoTab(sess);
-  const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:L1000`);
+  const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:L1000`, opts);
   return v.map((r, i) => {
     const o = { 거래처: r[0] || '', 등록일: r[1] || '', 제품: r[2] || '', 규격: r[3] || '', 계획수량: r[4] || '', 납품일자: r[5] || '', 출고일: r[6] || '', 비고: r[7] || '', 번호: r[8] || '', 생산수량: r[9] || '', 상태: r[10] || '', 세분화규격: r[11] || '', _sheetRow: i + WO_FIRST_ROW };
     o['상태'] = woStatus(o);
@@ -674,7 +791,8 @@ async function readWorkOrders(sess) {
 }
 async function findWorkOrder(sess, number) {
   if (!number) return null;
-  const rows = await readWorkOrders(sess);
+  // 다른 사용자가 맨 위에 행을 넣었을 수 있어 행 번호는 최신 값으로 찾는다
+  const rows = await readWorkOrders(sess, { fresh: true });
   return rows.find(o => o['번호'] === number) || null;
 }
 // 생산수량 증감 + 상태 자동 전환 (계획 채우면 작업완료, 줄면 작업중으로 복귀. 출고완료·보류는 유지)
@@ -683,21 +801,22 @@ async function adjustWorkOrderQty(sess, number, delta) {
   const o = await findWorkOrder(sess, number);
   if (!o) return null;
   const qty = Math.max(0, numVal(o['생산수량']) + delta);
-  await writeCell(sess, WO_TAB, 10, o._sheetRow, qty);
   let status = o['상태'];
-  if (status !== '출고완료' && status !== '보류') {
+  if (status !== '출고완료' && status !== '보류')
     status = (numVal(o['계획수량']) > 0 && qty >= numVal(o['계획수량'])) ? '작업완료' : (qty > 0 ? '작업중' : '대기');
-    await writeCell(sess, WO_TAB, 11, o._sheetRow, status);
-  }
+  // 생산수량(J)·상태(K)는 붙어 있어 한 번에 쓴다
+  await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!J${o._sheetRow}:K${o._sheetRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty, status]] } });
   return { ...o, 생산수량: qty, 상태: status };
 }
 async function completeWorkOrderShipment(sess, number, date) {
   if (!number) return null;
   const o = await findWorkOrder(sess, number);
   if (!o) return null;
-  await writeCell(sess, WO_TAB, 7, o._sheetRow, date || todayKST());
-  await writeCell(sess, WO_TAB, 11, o._sheetRow, '출고완료');
-  return o;
+  await sheetsClient(sess).spreadsheets.values.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { valueInputOption: 'USER_ENTERED', data: [
+    { range: `${WO_TAB}!G${o._sheetRow}`, values: [[date || todayKST()]] },
+    { range: `${WO_TAB}!K${o._sheetRow}`, values: [['출고완료']] },
+  ] } });
+  return { ...o, 출고일: date || todayKST(), 상태: '출고완료' };
 }
 app.get('/api/workorders', requireAuth, async (req, res) => {
   try { res.json({ ok: true, rows: await readWorkOrders(req.session) }); }
@@ -707,15 +826,16 @@ app.post('/api/workorders', requireAuth, async (req, res) => {
   const b = req.body;
   if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
   try {
-    const rows = await readWorkOrders(req.session);
+    await ensureWoTab(req.session);
+    // 번호 부여에는 번호 열(I)만 최신으로 읽으면 된다 (전체 목록 재조회 없음)
+    const nums = await readRange(req.session, `${WO_TAB}!I${WO_FIRST_ROW}:I1000`, { fresh: true });
     const ymd = todayKST().replace(/-/g, '').slice(2);
     const prefix = `WO-${ymd}-`;
-    const seq = rows.filter(o => String(o['번호']).startsWith(prefix)).reduce((mx, o) => Math.max(mx, Number(String(o['번호']).slice(prefix.length)) || 0), 0) + 1;
+    const seq = nums.map(r => String(r[0] || '')).filter(n => n.startsWith(prefix)).reduce((mx, n) => Math.max(mx, Number(n.slice(prefix.length)) || 0), 0) + 1;
     const number = prefix + String(seq).padStart(2, '0');
     const status = ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기';
-    await insertRowAt(req.session, WO_TAB, WO_FIRST_ROW);
-    await writeRow(req.session, WO_TAB, WO_FIRST_ROW, [b['거래처'], todayKST(), b['제품'], b['규격'], b['계획수량'] || '', b['납품일자'] || '', '', b['비고'] || '', number, 0, status, b['세분화규격'] || '']);
-    res.json({ ok: true, 번호: number });
+    await insertRowWithValues(req.session, WO_TAB, WO_FIRST_ROW, [b['거래처'], todayKST(), b['제품'], b['규격'], b['계획수량'] || '', b['납품일자'] || '', '', b['비고'] || '', number, 0, status, b['세분화규격'] || '']);
+    res.json({ ok: true, 번호: number, row: WO_FIRST_ROW });
   } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 저장하지 못했습니다: ' + e.message }); }
 });
 app.put('/api/workorders/:row', requireAuth, async (req, res) => {
@@ -723,7 +843,7 @@ app.put('/api/workorders/:row', requireAuth, async (req, res) => {
   if (!Number.isInteger(row) || row < WO_FIRST_ROW) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
   if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
   try {
-    const cur = (await readRange(req.session, `${WO_TAB}!A${row}:L${row}`))[0] || [];
+    const cur = (await readRange(req.session, `${WO_TAB}!A${row}:L${row}`, { fresh: true }))[0] || [];
     await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, cur[10] || '대기', b['세분화규격'] ?? cur[11] ?? '']);
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 수정하지 못했습니다: ' + e.message }); }
@@ -739,9 +859,9 @@ app.delete('/api/workorders/:row', requireAuth, async (req, res) => {
 // 저장: ERP 전용 '성적서' 탭 (없으면 자동 생성). 한 건씩 기록하고 다시 열어 인쇄할 수 있다.
 const RAJI_TAB = '성적서';
 const RAJI_HEADERS = ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'];
-async function readRajiRecords(sess) {
+async function readRajiRecords(sess, opts = {}) {
   await ensureTab(sess, RAJI_TAB, RAJI_HEADERS);
-  const v = await readRange(sess, `${RAJI_TAB}!A2:L1000`);
+  const v = await readRange(sess, `${RAJI_TAB}!A2:L1000`, opts);
   const parse = s => { try { return JSON.parse(s || 'null'); } catch { return null; } };
   return v.map((r, i) => ({
     id: r[0] || '', 출고일: r[1] || '', 규격: r[2] || '', 작업지시번호: r[3] || '', 상태: r[4] || '', 생산량: r[5] || '',
@@ -783,7 +903,7 @@ app.post('/api/raji', requireAuth, async (req, res) => {
   const b = req.body;
   if (!b['규격']) return res.status(400).json({ ok: false, error: '규격은 필수입니다.' });
   try {
-    const records = await readRajiRecords(req.session);
+    const records = await readRajiRecords(req.session, { fresh: true });
     const id = b.id || `RJ-${todayKST().replace(/-/g, '')}-${String(records.length + 1).padStart(2, '0')}`;
     const lotRanges = Array.isArray(b.lotRanges) ? b.lotRanges.filter(Boolean) : [];
     const defects = Array.isArray(b.defects) ? b.defects.filter(d => d && (d.lot || d.내용)) : [];
@@ -794,12 +914,12 @@ app.post('/api/raji', requireAuth, async (req, res) => {
       lotRanges.length ? 'Y' : '', hasMeasure ? 'Y' : '', todayKST()];
     const found = records.find(r => r.id === id);
     if (found) await writeRow(req.session, RAJI_TAB, found._sheetRow, values);
-    else { await insertRowAt(req.session, RAJI_TAB, 2); await writeRow(req.session, RAJI_TAB, 2, values); }
+    else { await insertRowWithValues(req.session, RAJI_TAB, 2, values); }
     res.json({ ok: true, id });
   } catch (e) { res.status(502).json({ ok: false, error: '성적서를 저장하지 못했습니다: ' + e.message }); }
 });
 
-app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
+app.get('/api/health', async (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN, databaseConfigured: !!db.DATABASE_URL, dbMode: await db.dbReady().catch(() => false) }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 if (require.main === module) app.listen(PORT, () => console.log(`SJ테크 ERP listening on ${PORT} (configured=${configured()}, domain=${ALLOWED_DOMAIN})`));
 module.exports = app;

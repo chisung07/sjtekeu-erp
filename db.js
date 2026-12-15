@@ -1,0 +1,935 @@
+/* SJ테크 ERP - Neon Postgres 우선 저장 + Google Sheets 양방향 동기화
+ * DATABASE_URL이 있고 이관이 끝나면 화면 API는 DB에서 읽고 쓴다.
+ * DATABASE_URL이 없거나 이관 전이면 server.js의 기존 시트 방식이 그대로 동작한다.
+ * 시트 동기화는 서비스 계정으로만 한다. 원본 26작업일보는 절대 사용하지 않는다.
+ */
+const crypto = require('crypto');
+const { google } = require('googleapis');
+
+const SHEET_ID = process.env.SHEET_ID || '1gK7jhNtdEf-o-uX4rYlfSEMD5cBu9zd3K37hQMrIM-o';
+const ORIGINAL_SHEET_ID = '1UvXNO14z3Cq4NwoIsqwq6O0-jVks2Fk6StRp8dhaqcU';
+if (SHEET_ID === ORIGINAL_SHEET_ID) throw new Error('원본 26작업일보 시트는 동기화 대상으로 사용할 수 없습니다.');
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || '';
+const ID_COL = 27; // AA열 숨은 ID
+
+let pool = null;
+function getPool() {
+  if (!DATABASE_URL) return null;
+  if (!pool) {
+    const { Pool } = require('pg');
+    pool = new Pool({ connectionString: DATABASE_URL, max: 3, ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false } });
+  }
+  return pool;
+}
+const q = (text, params) => getPool().query(text, params);
+const numVal = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+const todayKST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+const newId = () => crypto.randomUUID();
+function col(n) { let s = ''; while (n > 0) { n -= 1; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); } return s; }
+function norm(v) {
+  if (Array.isArray(v)) return v.map(norm);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])]));
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'Y' : '';
+  return String(v).trim();
+}
+const sameData = (a, b) => JSON.stringify(norm(a || {})) === JSON.stringify(norm(b || {}));
+
+const RECORD_TABLES = ['workorders', 'production_records', 'workdata_records', 'movements', 'inventory_items', 'inspections', 'master_lists', 'recipes', 'categories', 'raji_records', 'bom_deductions'];
+let schemaPromise = null;
+async function ensureSchema() {
+  if (!DATABASE_URL) return false;
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      for (const t of RECORD_TABLES) {
+        await q(`CREATE TABLE IF NOT EXISTS ${t} (
+          id TEXT PRIMARY KEY, dataset TEXT NOT NULL, machine TEXT, record_type TEXT,
+          sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb,
+          version INTEGER NOT NULL DEFAULT 1, deleted_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+        await q(`CREATE INDEX IF NOT EXISTS ${t}_dataset_row_idx ON ${t} (dataset, sheet_row)`);
+      }
+      await q(`CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+      await q(`CREATE TABLE IF NOT EXISTS sync_snapshots (dataset TEXT NOT NULL, record_id TEXT NOT NULL, sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (dataset, record_id))`);
+      await q(`CREATE TABLE IF NOT EXISTS sync_conflicts (id BIGSERIAL PRIMARY KEY, dataset TEXT NOT NULL, record_id TEXT NOT NULL, db_data JSONB, sheet_data JSONB, snapshot_data JSONB, status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), resolved_at TIMESTAMPTZ)`);
+      await q(`CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, last_login_at TIMESTAMPTZ)`);
+      return true;
+    })().catch(e => { schemaPromise = null; throw e; });
+  }
+  return schemaPromise;
+}
+async function getState(key) {
+  await ensureSchema();
+  const r = await q('SELECT value FROM sync_state WHERE key=$1', [key]);
+  return r.rows[0] ? r.rows[0].value : null;
+}
+async function setState(key, value) {
+  await ensureSchema();
+  await q(`INSERT INTO sync_state(key,value,updated_at) VALUES($1,$2,now()) ON CONFLICT(key) DO UPDATE SET value=$2, updated_at=now()`, [key, JSON.stringify(value)]);
+}
+let readyCache = { t: 0, v: false };
+async function dbReady(force = false) {
+  if (!DATABASE_URL) return false;
+  if (!force && Date.now() - readyCache.t < 30000) return readyCache.v;
+  try {
+    await ensureSchema();
+    const s = await getState('migration');
+    readyCache = { t: Date.now(), v: !!(s && s.done) };
+  } catch (e) { console.error('DB 상태 확인 실패', e); readyCache = { t: Date.now(), v: false }; }
+  return readyCache.v;
+}
+async function syncStatus() {
+  if (!DATABASE_URL) return { configured: false, dbMode: false, needsMigration: false, lastSyncAt: null, conflicts: [] };
+  await ensureSchema();
+  const [mig, last, conf] = await Promise.all([
+    getState('migration'), getState('lastSync'),
+    q(`SELECT id,dataset,record_id,db_data,sheet_data,created_at FROM sync_conflicts WHERE status='open' ORDER BY id`),
+  ]);
+  return { configured: true, dbMode: !!(mig && mig.done), needsMigration: !(mig && mig.done),
+    lastSyncAt: last && last.at ? last.at : null,
+    conflicts: conf.rows.map(r => ({ id: Number(r.id), dataset: r.dataset, recordId: r.record_id, db: r.db_data, sheet: r.sheet_data, createdAt: r.created_at })) };
+}
+
+// ---- 데이터셋 정의 (시트 탭 <-> DB) ----
+const MACHINES = {
+  '2': { tab: '2호기', firstRow: 5, woCol: 16, workTab: '2호기 데이터', workFields: ['알루미늄', '유리섬유', '리와인더'] },
+  '5': { tab: '5호기', firstRow: 4, woCol: 18, workTab: '5호기데이터', workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
+  '3': { tab: '3호기', firstRow: 4, woCol: 23, workTab: '3호기데이터', workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
+};
+function prodFields(machine) {
+  const base = MACHINES[machine].tab === '3호기'
+    ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격']
+    : MACHINES[machine].tab === '5호기'
+    ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
+    : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
+  const fields = base.map((name, i) => ({ name, col: i + 1 }));
+  fields.push({ name: '작업지시번호', col: MACHINES[machine].woCol });
+  return fields;
+}
+const F = names => names.map((name, i) => ({ name, col: i + 1 }));
+const DATASETS = {};
+for (const m of ['2', '5', '3']) {
+  DATASETS['prod' + m] = { table: 'production_records', machine: m, tab: MACHINES[m].tab, firstRow: MACHINES[m].firstRow, fields: prodFields(m), keyField: '날짜' };
+  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고']), keyField: '날짜' };
+}
+DATASETS.moveIn = { table: 'movements', type: 'in', tab: '입고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
+DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
+DATASETS.workorders = { table: 'workorders', tab: '작업지시', firstRow: 4, headerRow: 3, headers: ['거래처명','날짜','품명','규격','수량','납기일','출고일','비고','번호','생산수량','상태','세분화규격'],
+  fields: F(['거래처','등록일','제품','규격','계획수량','납품일자','출고일','비고','번호','생산수량','상태','세분화규격']), keyField: '번호' };
+DATASETS.inspections = { table: 'inspections', tab: '설비점검', firstRow: 2, headers: ['날짜','설비','점검항목','상태','비고'], fields: F(['날짜','설비','점검항목','상태','비고']), keyField: '날짜' };
+DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: ['품목','제품규격','알루미늄규격','유리섬유규격','필름규격'], fields: F(['품목','제품규격','알루미늄규격','유리섬유규격','필름규격']), keyField: '품목' };
+DATASETS.bom = { table: 'bom_deductions', tab: 'BOM차감', firstRow: 2, headers: ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'], fields: F(['날짜','설비','작업일보행','자재구분','규격','차감량','비고']), keyField: '날짜' };
+DATASETS.raji = { table: 'raji_records', tab: '성적서', firstRow: 2, headers: ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'],
+  fields: F(['id','출고일','규격','작업지시번호','상태','생산량','lotRanges','defects','measures','체크리스트작성','성적서작성','수정일']), keyField: 'id', raji: true };
+const LIST_NAMES = ['거래처','품목','제품규격','알루미늄거래처','유리섬유거래처','필름거래처','필름2거래처','알루미늄규격','유리섬유규격','필름규격','필름2규격'];
+const CATEGORY_FALLBACK = {
+  in: { categories: ['알루미늄','유리섬유','필름','알루미늄2','필름2','기타','기타2'], specs: {} },
+  out: { categories: ['612#ALGCPE','612#ALGC','611#ALGC','ALPE','118#1220','118#1020','612#ALGC(무광)','ALPE+장섬유','612-10(H/T)','618-10','430#SRC','양면테이프','기타','140#PVC/ORG','309#ALGC','알루미늄','AAF(HT)Tape','612-10(A/C)수성','612#A/F Tape','126#','DKGF001DGLASS(벽산)','Glass tape','132#H','유리섬유','612#ALGCPE(무광)','SAMPLE','612#A/Ftape(난연)','75*50','ALGCAL','T132','612#A/FTape(난연)','612#ALGC(SJ작업용)','필름','DKH-527','ALGCAL+양면테이프','세라믹포(ceramic texttile)','부직포+양면테이프'], specs: {} },
+};
+
+// ---- DB 레코드 헬퍼 ----
+async function listRecords(dataset, limit = 5000) {
+  const d = DATASETS[dataset];
+  const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND deleted_at IS NULL ORDER BY sheet_row ASC NULLS LAST, created_at ASC LIMIT $2`, [dataset, limit]);
+  return r.rows;
+}
+const pub = row => ({ ...row.data, _id: row.id, _sheetRow: row.sheet_row });
+async function getByRow(dataset, sheetRow) {
+  const d = DATASETS[dataset];
+  const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND sheet_row=$2 AND deleted_at IS NULL`, [dataset, Number(sheetRow)]);
+  return r.rows[0] || null;
+}
+async function insertTop(dataset, data) {
+  const d = DATASETS[dataset], id = data._id || newId();
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`UPDATE ${d.table} SET sheet_row=sheet_row+1 WHERE dataset=$1 AND deleted_at IS NULL AND sheet_row>=$2`, [dataset, d.firstRow]);
+    const clean = { ...data }; delete clean._id; delete clean._sheetRow;
+    const r = await client.query(`INSERT INTO ${d.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [id, dataset, d.machine || null, d.type || null, d.tab, d.firstRow, JSON.stringify(clean)]);
+    await client.query('COMMIT');
+    return r.rows[0];
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+async function appendRecord(dataset, data) {
+  const d = DATASETS[dataset], id = data._id || newId();
+  const mx = await q(`SELECT COALESCE(MAX(sheet_row),$2) AS m FROM ${d.table} WHERE dataset=$1`, [dataset, d.firstRow - 1]);
+  const clean = { ...data }; delete clean._id; delete clean._sheetRow;
+  const r = await q(`INSERT INTO ${d.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [id, dataset, d.machine || null, d.type || null, d.tab, Number(mx.rows[0].m) + 1, JSON.stringify(clean)]);
+  return r.rows[0];
+}
+async function updateRecord(row, data) {
+  const table = DATASETS[row.dataset].table;
+  const clean = { ...data }; delete clean._id; delete clean._sheetRow;
+  const r = await q(`UPDATE ${table} SET data=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *`, [row.id, JSON.stringify(clean)]);
+  return r.rows[0];
+}
+async function deleteRecord(row) {
+  const d = DATASETS[row.dataset];
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`UPDATE ${d.table} SET deleted_at=now(), version=version+1, updated_at=now() WHERE id=$1`, [row.id]);
+    if (row.sheet_row) await client.query(`UPDATE ${d.table} SET sheet_row=sheet_row-1 WHERE dataset=$1 AND deleted_at IS NULL AND sheet_row>$2`, [row.dataset, row.sheet_row]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+async function getDoc(table, dataset, id) {
+  const r = await q(`SELECT * FROM ${table} WHERE id=$1 AND deleted_at IS NULL`, [id]);
+  return r.rows[0] || null;
+}
+async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
+  const r = await q(`INSERT INTO ${table}(id,dataset,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(id) DO UPDATE SET data=$5, deleted_at=NULL, version=${table}.version+1, updated_at=now() RETURNING *`,
+    [id, dataset, tab, sheetRow, JSON.stringify(data)]);
+  return r.rows[0];
+}
+
+// ---- 작업지시/BOM 업무 규칙 (시트 방식과 동일) ----
+function woStatus(o) {
+  if (o['상태']) return o['상태'];
+  if (o['출고일']) return '출고완료';
+  if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
+  if (numVal(o['생산수량']) > 0) return '작업중';
+  return '대기';
+}
+async function findWorkOrder(number) {
+  if (!number) return null;
+  const r = await q(`SELECT * FROM workorders WHERE dataset='workorders' AND deleted_at IS NULL AND data->>'번호'=$1`, [number]);
+  return r.rows[0] || null;
+}
+async function adjustWorkOrderQty(number, delta) {
+  if (!number || !delta) return null;
+  const row = await findWorkOrder(number); if (!row) return null;
+  const o = { ...row.data };
+  const qty = Math.max(0, numVal(o['생산수량']) + delta);
+  let status = woStatus(o);
+  if (status !== '출고완료' && status !== '보류')
+    status = (numVal(o['계획수량']) > 0 && qty >= numVal(o['계획수량'])) ? '작업완료' : (qty > 0 ? '작업중' : '대기');
+  o['생산수량'] = qty; o['상태'] = status;
+  await updateRecord(row, o);
+  return o;
+}
+async function completeWorkOrderShipment(number, date) {
+  const row = await findWorkOrder(number); if (!row) return null;
+  const o = { ...row.data, 출고일: date || todayKST(), 상태: '출고완료' };
+  await updateRecord(row, o);
+  return o;
+}
+const bomQty = qty => Math.floor((Number(qty) || 0) / 1000) * 1000;
+function bomMaterials(machine, o) {
+  const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
+  add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']);
+  if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); add('알루미늄', o['알루미늄2규격']); }
+  else add('필름', o['필름규격']);
+  return out;
+}
+async function bomLog(machine, sheetRow, materials, delta, note) {
+  if (!delta || !materials.length) return [];
+  const out = [];
+  for (const x of materials) {
+    await appendRecord('bom', { 날짜: todayKST(), 설비: MACHINES[machine].tab, 작업일보행: sheetRow, 자재구분: x.cat, 규격: x.spec, 차감량: delta, 비고: note || '1,000M 단위 내림 자동차감' });
+    out.push({ category: x.cat, spec: x.spec, qty: delta });
+  }
+  return out;
+}
+async function inventoryItems() {
+  const [invRes, bom] = await Promise.all([
+    q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL ORDER BY sheet_row, id`),
+    listRecords('bom')]);
+  const rows = invRes.rows;
+  const sums = {};
+  bom.forEach(r => { const k = r.data['자재구분'] + '|' + r.data['규격']; sums[k] = (sums[k] || 0) + numVal(r.data['차감량']); });
+  return rows.map(r => {
+    const x = { ...r.data, _id: r.id, _sheetRow: r.sheet_row };
+    x.bomQty = sums[x.category + '|' + x.spec] || 0;
+    x.stock = numVal(x.sheetStock) - x.bomQty;
+    x.negative = x.stock < 0; x.low = x.stock < 3000;
+    return x;
+  });
+}
+
+// ---- DB API (server.js가 DB 모드일 때만 호출) ----
+async function handleDbApi(req, res) {
+  const p = req.path, method = req.method, b = req.body || {};
+  const send = (code, obj) => res.status(code).json(obj);
+  try {
+    await ensureSchema();
+    if (p === '/api/lists' && method === 'GET') {
+      const doc = await getDoc('master_lists', 'lists', 'lists');
+      return send(200, { ok: true, source: 'db', lists: doc ? doc.data.lists : Object.fromEntries(LIST_NAMES.map(n => [n, []])) });
+    }
+    if (p === '/api/lists' && (method === 'POST' || method === 'DELETE')) {
+      if (!LIST_NAMES.includes(b.category) || !String(b.value || '').trim()) return send(400, { ok: false, error: '구분과 항목을 입력하세요.' });
+      const doc = await getDoc('master_lists', 'lists', 'lists');
+      const lists = doc ? doc.data.lists : Object.fromEntries(LIST_NAMES.map(n => [n, []]));
+      const value = String(b.value).trim(), arr = lists[b.category] || [];
+      if (method === 'POST') { if (arr.includes(value)) return send(400, { ok: false, error: '이미 있는 항목입니다.' }); arr.push(value); }
+      else { if (!arr.includes(value)) return send(404, { ok: false, error: '항목을 찾지 못했습니다.' }); lists[b.category] = arr.filter(v => v !== value); }
+      if (method === 'POST') lists[b.category] = arr;
+      await putDoc('master_lists', 'lists', 'lists', { lists }, '입력목록');
+      return send(200, { ok: true });
+    }
+    if (p === '/api/recipes' && method === 'GET')
+      return send(200, { ok: true, rows: (await listRecords('recipes')).map(pub) });
+    if (p === '/api/categories' && method === 'GET') {
+      const out = { ok: true };
+      for (const key of ['in', 'out']) {
+        const doc = await getDoc('categories', 'cat_' + key, 'cat_' + key);
+        out[key] = doc ? { ...doc.data, source: 'db' } : { ...CATEGORY_FALLBACK[key], source: 'fallback' };
+      }
+      return send(200, out);
+    }
+    let m;
+    if (p === '/api/production' && method === 'GET') {
+      if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+      const limit = Math.min(2000, Math.max(10, Number(req.query.limit) || 2000));
+      return send(200, { ok: true, machine: req.query.machine, rows: (await listRecords('prod' + req.query.machine, limit)).map(pub) });
+    }
+    if (p === '/api/production' && method === 'POST') {
+      if (!MACHINES[b.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+      if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+      const data = {}; prodFields(b.machine).forEach(f => data[f.name] = ['생산량', '생산Lot', '비고'].includes(f.name) ? '' : (b[f.name] || ''));
+      const row = await insertTop('prod' + b.machine, data);
+      return send(200, { ok: true, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)\/qty$/)) && method === 'PATCH') {
+      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const qty = b.qty === '' || b.qty == null ? '' : Number(b.qty);
+      if (qty !== '' && (!Number.isFinite(qty) || qty < 0)) return send(400, { ok: false, error: '생산량은 0 이상의 숫자여야 합니다.' });
+      const oldQty = numVal(row.data['생산량']);
+      await updateRecord(row, { ...row.data, 생산량: qty });
+      const deducted = await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), bomQty(qty === '' ? 0 : qty) - bomQty(oldQty));
+      const wo = row.data['작업지시번호'] ? await adjustWorkOrderQty(row.data['작업지시번호'], (qty === '' ? 0 : qty) - oldQty) : null;
+      return send(200, { ok: true, bom: deducted, workOrder: wo });
+    }
+    if ((m = p.match(/^\/api\/(production|workdata)\/(\d)\/(\d+)\/note$/)) && method === 'PATCH') {
+      const row = await getByRow((m[1] === 'production' ? 'prod' : 'work') + m[2], m[3]);
+      if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      await updateRecord(row, { ...row.data, 비고: String(b.note || '') });
+      return send(200, { ok: true });
+    }
+    if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'PUT') {
+      if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const data = { ...row.data };
+      prodFields(m[1]).forEach(f => { if (f.name === '생산Lot') data[f.name] = ''; else if (!['생산량', '비고'].includes(f.name)) data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
+      await updateRecord(row, data);
+      const qtyNow = bomQty(numVal(row.data['생산량']));
+      if (qtyNow) {
+        const oldM = bomMaterials(m[1], row.data), newM = bomMaterials(m[1], data);
+        if (JSON.stringify(oldM) !== JSON.stringify(newM)) {
+          await bomLog(m[1], row.sheet_row, oldM, -qtyNow, '수정으로 차감 되돌림');
+          await bomLog(m[1], row.sheet_row, newM, qtyNow, '수정으로 재차감');
+        }
+      }
+      return send(200, { ok: true, row: row.sheet_row });
+    }
+    if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'DELETE') {
+      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const qty = numVal(row.data['생산량']);
+      await deleteRecord(row);
+      if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
+      if (qty && row.data['작업지시번호']) await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
+      return send(200, { ok: true });
+    }
+    if (p === '/api/workdata' && method === 'GET') {
+      if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+      return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine)).map(pub) });
+    }
+    if (p === '/api/workdata' && method === 'POST') {
+      if (!MACHINES[b.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+      if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+      const data = {}; DATASETS['work' + b.machine].fields.forEach(f => data[f.name] = b[f.name] || '');
+      const row = await insertTop('work' + b.machine, data);
+      return send(200, { ok: true, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/workdata\/(\d)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
+      const row = await getByRow('work' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
+      if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
+      const data = { ...row.data };
+      DATASETS['work' + m[1]].fields.forEach(f => { if (f.name !== '비고') data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
+      await updateRecord(row, data);
+      return send(200, { ok: true, row: row.sheet_row });
+    }
+    if (p === '/api/movements' && method === 'GET') {
+      const ds = req.query.type === 'out' ? 'moveOut' : 'moveIn';
+      const rows = (await listRecords(ds)).map(pub).filter(r => r['날짜'])
+        .sort((a, c) => String(c['날짜']).localeCompare(String(a['날짜'])) || c._sheetRow - a._sheetRow);
+      return send(200, { ok: true, type: req.query.type || 'in', rows });
+    }
+    if (p === '/api/movements' && method === 'POST') {
+      if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null) return send(400, { ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
+      const ds = b.type === 'out' ? 'moveOut' : 'moveIn';
+      const data = {}; DATASETS[ds].fields.forEach(f => data[f.name] = b[f.name] || '');
+      const row = await insertTop(ds, data);
+      if (ds === 'moveOut' && b['작업지시번호']) await completeWorkOrderShipment(b['작업지시번호'], b['날짜']);
+      return send(200, { ok: true, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/movements\/(in|out)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
+      const ds = m[1] === 'out' ? 'moveOut' : 'moveIn';
+      const row = await getByRow(ds, m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
+      if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null || b['수량'] === '') return send(400, { ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
+      const data = { ...row.data };
+      DATASETS[ds].fields.forEach(f => { if (f.name !== '작업상태') data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
+      await updateRecord(row, data);
+      if (ds === 'moveOut' && data['작업지시번호']) await completeWorkOrderShipment(data['작업지시번호'], data['날짜']);
+      return send(200, { ok: true, row: row.sheet_row });
+    }
+    if (p === '/api/inventory' && method === 'GET') {
+      const items = await inventoryItems();
+      return send(200, { ok: true, items, negativeCount: items.filter(x => x.negative).length, lowCount: items.filter(x => x.low).length });
+    }
+    if (p === '/api/inventory/adjust' && method === 'PATCH') {
+      const r = await q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL AND sheet_row=$1 AND data->>'category'=$2`, [Number(b.row), b.category]);
+      const row = r.rows[0]; if (!row) return send(404, { ok: false, error: '조정할 재고 행을 찾지 못했습니다.' });
+      const adjust = b.adjust === '' || b.adjust == null ? '' : Number(b.adjust);
+      if (adjust !== '' && !Number.isFinite(adjust)) return send(400, { ok: false, error: '조정값은 숫자여야 합니다.' });
+      const delta = numVal(adjust) - numVal(row.data.adjustQty);
+      await q(`UPDATE inventory_items SET data=$2, version=version+1, updated_at=now() WHERE id=$1`,
+        [row.id, JSON.stringify({ ...row.data, adjustQty: adjust, sheetStock: numVal(row.data.sheetStock) + delta })]);
+      return send(200, { ok: true });
+    }
+    if (p === '/api/inspection' && method === 'GET')
+      return send(200, { ok: true, rows: (await listRecords('inspections')).map(pub).filter(r => r['날짜']) });
+    if (p === '/api/inspection' && method === 'POST') {
+      if (!b['날짜'] || !b['설비'] || !b['점검항목']) return send(400, { ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
+      const data = {}; DATASETS.inspections.fields.forEach(f => data[f.name] = b[f.name] || '');
+      const row = await insertTop('inspections', data);
+      return send(200, { ok: true, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/inspection\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
+      const row = await getByRow('inspections', m[1]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
+      if (!b['날짜'] || !b['설비'] || !b['점검항목']) return send(400, { ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
+      const data = {}; DATASETS.inspections.fields.forEach(f => data[f.name] = b[f.name] || '');
+      await updateRecord(row, data);
+      return send(200, { ok: true, row: row.sheet_row });
+    }
+    if (p === '/api/workorders' && method === 'GET') {
+      const rows = (await listRecords('workorders')).map(r => { const o = pub(r); o['상태'] = woStatus(o); return o; }).filter(o => o['번호'] || o['거래처']);
+      return send(200, { ok: true, rows });
+    }
+    if (p === '/api/workorders' && method === 'POST') {
+      if (!b['거래처'] || !b['제품'] || !b['규격']) return send(400, { ok: false, error: '거래처·제품·규격은 필수입니다.' });
+      const rows = await listRecords('workorders');
+      const prefix = `WO-${todayKST().replace(/-/g, '').slice(2)}-`;
+      const seq = rows.map(r => String(r.data['번호'] || '')).filter(n => n.startsWith(prefix)).reduce((mx, n) => Math.max(mx, Number(n.slice(prefix.length)) || 0), 0) + 1;
+      const number = prefix + String(seq).padStart(2, '0');
+      const row = await insertTop('workorders', { 거래처: b['거래처'], 등록일: todayKST(), 제품: b['제품'], 규격: b['규격'], 계획수량: b['계획수량'] || '',
+        납품일자: b['납품일자'] || '', 출고일: '', 비고: b['비고'] || '', 번호: number, 생산수량: 0,
+        상태: ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기', 세분화규격: b['세분화규격'] || '' });
+      return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/workorders\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
+      const row = await getByRow('workorders', m[1]); if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
+      if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
+      if (!b['거래처'] || !b['제품'] || !b['규격']) return send(400, { ok: false, error: '거래처·제품·규격은 필수입니다.' });
+      await updateRecord(row, { ...row.data, 거래처: b['거래처'], 제품: b['제품'], 규격: b['규격'],
+        계획수량: b['계획수량'] ?? row.data['계획수량'] ?? '', 납품일자: b['납품일자'] ?? row.data['납품일자'] ?? '',
+        비고: b['비고'] ?? row.data['비고'] ?? '', 세분화규격: b['세분화규격'] ?? row.data['세분화규격'] ?? '' });
+      return send(200, { ok: true, row: row.sheet_row });
+    }
+    if (p === '/api/raji' && method === 'GET') {
+      const records = (await listRecords('raji')).map(r => ({ ...r.data, _sheetRow: r.sheet_row }));
+      const today = todayKST(), todayRows = [];
+      for (const machine of ['2', '5', '3']) {
+        (await listRecords('prod' + machine, 300)).forEach(r => {
+          const o = r.data;
+          if (String(o['날짜']).slice(0, 10) === today && o['거래처'] === '라지' && /ALGCPE/.test(o['품목'] || '') && !/1차/.test(o['품목'] || ''))
+            todayRows.push({ 설비: MACHINES[machine].tab, 날짜: o['날짜'], 거래처: o['거래처'], 품목: o['품목'], 규격: o['규격'], 생산량: o['생산량'], 작업지시번호: o['작업지시번호'], _sheetRow: r.sheet_row });
+        });
+      }
+      const shipments = (await listRecords('moveOut')).map(pub).filter(r => r['거래처'] === '라지' && r['날짜'])
+        .map(r => ({ 날짜: r['날짜'], 거래처: r['거래처'], 품목: r['품목'], 규격: r['규격'], 수량: r['수량'], 비고: r['비고'], 작업지시번호: r['작업지시번호'], _sheetRow: r._sheetRow }));
+      const orders = (await listRecords('workorders')).map(r => { const o = pub(r); o['상태'] = woStatus(o); return o; }).filter(o => o['거래처'] === '라지');
+      return send(200, { ok: true, today: todayRows, records, shipments, orders });
+    }
+    if (p === '/api/raji' && method === 'POST') {
+      if (!b['규격']) return send(400, { ok: false, error: '규격은 필수입니다.' });
+      const records = await listRecords('raji');
+      const id = b.id || `RJ-${todayKST().replace(/-/g, '')}-${String(records.length + 1).padStart(2, '0')}`;
+      const lotRanges = Array.isArray(b.lotRanges) ? b.lotRanges.filter(Boolean) : [];
+      const defects = Array.isArray(b.defects) ? b.defects.filter(d => d && (d.lot || d.내용)) : [];
+      const measures = b.measures || {};
+      const hasMeasure = ['al', 'gc', 'weight'].some(k => (measures[k] || []).some(v => String(v ?? '').trim() !== ''));
+      const data = { id, 출고일: b['출고일'] || todayKST(), 규격: b['규격'], 작업지시번호: b['작업지시번호'] || '', 상태: b['상태'] || '생산완료',
+        생산량: b['생산량'] || '', lotRanges, defects, measures, 체크리스트작성: !!lotRanges.length, 성적서작성: hasMeasure, 수정일: todayKST() };
+      const found = records.find(r => r.data.id === id);
+      if (found) await updateRecord(found, data); else await insertTop('raji', data);
+      return send(200, { ok: true, id });
+    }
+    return send(404, { ok: false, error: 'DB 모드에서 지원하지 않는 요청입니다: ' + method + ' ' + p });
+  } catch (e) {
+    console.error(e);
+    return send(502, { ok: false, error: '데이터베이스 처리 중 오류가 발생했습니다: ' + e.message });
+  }
+}
+
+// ---- 서비스 계정 Sheets 클라이언트 ----
+function serviceAccount() {
+  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '';
+  if (raw) {
+    try { return JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')); } catch { throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON 형식이 올바르지 않습니다.'); }
+  }
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '';
+  const key = (process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+  if (email && key) return { client_email: email, private_key: key };
+  return null;
+}
+function syncSheetsClient() {
+  const sa = serviceAccount();
+  if (!sa) throw new Error('서비스 계정이 설정되지 않았습니다. GOOGLE_SERVICE_ACCOUNT_JSON 환경변수를 넣으세요.');
+  const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/spreadsheets'] });
+  return google.sheets({ version: 'v4', auth });
+}
+async function sheetMeta(sheets) {
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID, fields: 'sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))' });
+  return meta.data.sheets || [];
+}
+async function ensureSheetTab(sheets, tab, headers, headerRow = 1) {
+  let sh = (await sheetMeta(sheets)).find(x => x.properties.title === tab);
+  if (!sh) {
+    const r = await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: tab } } }] } });
+    sh = { properties: r.data.replies[0].addSheet.properties };
+    if (headers) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${headerRow}:${col(headers.length)}${headerRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [headers] } });
+  }
+  // 숨은 ID 열(AA) 확보 + 숨기기
+  const grid = sh.properties.gridProperties || {};
+  const requests = [];
+  if ((grid.columnCount || 0) < ID_COL) requests.push({ appendDimension: { sheetId: sh.properties.sheetId, dimension: 'COLUMNS', length: ID_COL - (grid.columnCount || 0) } });
+  requests.push({ updateDimensionProperties: { range: { sheetId: sh.properties.sheetId, dimension: 'COLUMNS', startIndex: ID_COL - 1, endIndex: ID_COL }, properties: { hiddenByUser: true }, fields: 'hiddenByUser' } });
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests } });
+  return sh.properties.sheetId;
+}
+async function readSheetValues(sheets, tab, range) {
+  try {
+    const r = await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${tab}!${range}` });
+    return r.data.values || [];
+  } catch (e) {
+    if (/Unable to parse range|not found/i.test(e.message)) return null;
+    throw e;
+  }
+}
+function cellData(v) {
+  if (v === '' || v == null) return { userEnteredValue: { stringValue: '' } };
+  if (typeof v === 'boolean') return { userEnteredValue: { stringValue: v ? 'Y' : '' } };
+  if (typeof v === 'number') return { userEnteredValue: { numberValue: v } };
+  const str = String(v);
+  const dm = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dm) return { userEnteredValue: { numberValue: Date.UTC(+dm[1], +dm[2] - 1, +dm[3]) / 86400000 + 25569 }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } };
+  if (/^-?\d+(\.\d+)?$/.test(str) && !/^0\d/.test(str)) return { userEnteredValue: { numberValue: Number(str) } };
+  return { userEnteredValue: { stringValue: str } };
+}
+function sheetValue(data, field, ds) {
+  let v = data[field.name];
+  if (ds.raji) {
+    if (['lotRanges', 'defects', 'measures'].includes(field.name)) v = JSON.stringify(v || (field.name === 'measures' ? {} : []));
+    if (['체크리스트작성', '성적서작성'].includes(field.name)) v = v ? 'Y' : '';
+  }
+  return v ?? '';
+}
+function parseSheetRow(ds, r) {
+  const data = {};
+  ds.fields.forEach(f => {
+    let v = r[f.col - 1] || '';
+    if (ds.raji) {
+      if (['lotRanges', 'defects'].includes(f.name)) { try { v = JSON.parse(v || '[]'); } catch { v = []; } }
+      if (f.name === 'measures') { try { v = JSON.parse(v || '{}'); } catch { v = {}; } }
+      if (['체크리스트작성', '성적서작성'].includes(f.name)) v = v === 'Y';
+    }
+    data[f.name] = v;
+  });
+  return data;
+}
+async function readDatasetSheet(sheets, ds) {
+  const values = await readSheetValues(sheets, ds.tab, `A${ds.firstRow}:${col(ID_COL)}10000`);
+  if (values === null) return null;
+  return values.map((r, i) => ({ sheetRow: ds.firstRow + i, id: String(r[ID_COL - 1] || '').trim(), data: parseSheetRow(ds, r) }))
+    .filter(x => x.id || String(x.data[ds.keyField] ?? '').trim());
+}
+async function snapshots(dataset) {
+  const r = await q('SELECT * FROM sync_snapshots WHERE dataset=$1', [dataset]);
+  return new Map(r.rows.map(x => [x.record_id, x]));
+}
+async function saveSnapshot(dataset, id, tab, sheetRow, data) {
+  await q(`INSERT INTO sync_snapshots(dataset,record_id,sheet_tab,sheet_row,data,updated_at) VALUES($1,$2,$3,$4,$5,now())
+    ON CONFLICT(dataset,record_id) DO UPDATE SET sheet_tab=$3,sheet_row=$4,data=$5,updated_at=now()`,
+    [dataset, id, tab, sheetRow, JSON.stringify(data)]);
+}
+async function addConflict(dataset, id, dbData, sheetData, snapData) {
+  const open = await q(`SELECT id FROM sync_conflicts WHERE dataset=$1 AND record_id=$2 AND status='open'`, [dataset, id]);
+  if (open.rows.length) {
+    await q('UPDATE sync_conflicts SET db_data=$2,sheet_data=$3,snapshot_data=$4 WHERE id=$1',
+      [open.rows[0].id, dbData ? JSON.stringify(dbData) : null, sheetData ? JSON.stringify(sheetData) : null, snapData ? JSON.stringify(snapData) : null]);
+  } else {
+    await q('INSERT INTO sync_conflicts(dataset,record_id,db_data,sheet_data,snapshot_data) VALUES($1,$2,$3,$4,$5)',
+      [dataset, id, dbData ? JSON.stringify(dbData) : null, sheetData ? JSON.stringify(sheetData) : null, snapData ? JSON.stringify(snapData) : null]);
+  }
+}
+async function allDbRecords(dataset) {
+  const d = DATASETS[dataset];
+  const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 ORDER BY sheet_row ASC NULLS LAST`, [dataset]);
+  return r.rows;
+}
+
+// ---- 동기화: 시트 -> DB ----
+async function pullDataset(sheets, name, ds) {
+  const sheetRows = await readDatasetSheet(sheets, ds);
+  if (sheetRows === null) return { skipped: true };
+  const dbRows = await allDbRecords(name);
+  const dbById = new Map(dbRows.map(r => [r.id, r]));
+  const snap = await snapshots(name);
+  const seen = new Set();
+  let conflicts = 0;
+  // 대량 삭제 가드
+  const missing = [...snap.keys()].filter(id => !sheetRows.some(x => x.id === id));
+  if (missing.length > 20 && missing.length > snap.size * 0.1)
+    throw new Error(`${ds.tab} 탭에서 ${missing.length}행이 한 번에 사라져 동기화를 중단했습니다. 시트에서 실수로 지웠는지 확인하세요.`);
+  for (const sr of sheetRows) {
+    if (!sr.id) {
+      // 시트에서 직접 추가한 행: 새 기록으로 받아들이고 ID 부여 (반영 때 시트에 적어줌)
+      const id = ds.raji && sr.data.id ? 'raji:' + sr.data.id : newId();
+      if (dbById.has(id)) { sr.id = id; }
+      else {
+        await q(`UPDATE ${ds.table} SET sheet_row=sheet_row+1 WHERE dataset=$1 AND deleted_at IS NULL AND sheet_row>=$2`, [name, sr.sheetRow]);
+        await q(`INSERT INTO ${ds.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+          [id, name, ds.machine || null, ds.type || null, ds.tab, sr.sheetRow, JSON.stringify(sr.data)]);
+        seen.add(id);
+        continue;
+      }
+    }
+    seen.add(sr.id);
+    const db = dbById.get(sr.id), sn = snap.get(sr.id);
+    if (!db) {
+      await q(`INSERT INTO ${ds.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        [sr.id, name, ds.machine || null, ds.type || null, ds.tab, sr.sheetRow, JSON.stringify(sr.data)]);
+      await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
+      continue;
+    }
+    const sheetChanged = !sn || !sameData(sr.data, sn.data);
+    const dbChanged = db.deleted_at ? true : (!sn || !sameData(db.data, sn.data));
+    if (sheetChanged && dbChanged && !sameData(sr.data, db.data)) {
+      await addConflict(name, sr.id, db.deleted_at ? null : db.data, sr.data, sn ? sn.data : null);
+      conflicts++;
+      continue;
+    }
+    if (sheetChanged) {
+      await q(`UPDATE ${ds.table} SET data=$2, sheet_row=$3, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`,
+        [sr.id, JSON.stringify(sr.data), sr.sheetRow]);
+      await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
+    } else if (!db.deleted_at && db.sheet_row !== sr.sheetRow && !dbChanged) {
+      await q(`UPDATE ${ds.table} SET sheet_row=$2 WHERE id=$1`, [sr.id, sr.sheetRow]);
+      await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sn.data);
+    }
+  }
+  // 시트에서 지운 행
+  for (const [id, sn] of snap) {
+    if (seen.has(id)) continue;
+    const db = dbById.get(id);
+    if (!db || db.deleted_at) { await q('DELETE FROM sync_snapshots WHERE dataset=$1 AND record_id=$2', [name, id]); continue; }
+    if (!sameData(db.data, sn.data)) { await addConflict(name, id, db.data, null, sn.data); conflicts++; continue; }
+    await deleteRecord(db);
+    await q('DELETE FROM sync_snapshots WHERE dataset=$1 AND record_id=$2', [name, id]);
+  }
+  return { conflicts };
+}
+
+// ---- 동기화: DB -> 시트 ----
+async function pushDataset(sheets, name, ds) {
+  const open = await q(`SELECT COUNT(*)::int AS c FROM sync_conflicts WHERE dataset=$1 AND status='open'`, [name]);
+  if (open.rows[0].c) return { conflicts: open.rows[0].c };
+  const sheetId = await ensureSheetTab(sheets, ds.tab, ds.headers, ds.headerRow || 1);
+  const dbRows = (await allDbRecords(name)).filter(r => !r.deleted_at);
+  const snap = await snapshots(name);
+  const sheetRows = (await readDatasetSheet(sheets, ds)) || [];
+  const sheetById = new Map(sheetRows.filter(x => x.id).map(x => [x.id, x]));
+  const requests = [];
+  // 삭제: 스냅샷에 있는데 DB에서 지운 행 (아래쪽부터)
+  const dbIds = new Set(dbRows.map(r => r.id));
+  const toDelete = sheetRows.filter(x => x.id && snap.has(x.id) && !dbIds.has(x.id)).sort((a, b) => b.sheetRow - a.sheetRow);
+  toDelete.forEach(x => requests.push({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: x.sheetRow - 1, endIndex: x.sheetRow } } }));
+  // 신규: 시트에 없는 DB 행을 제자리(맨 위 등)에 삽입 (위쪽부터)
+  const toInsert = dbRows.filter(r => !sheetById.has(r.id)).sort((a, b) => a.sheet_row - b.sheet_row);
+  toInsert.forEach(r => requests.push({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: r.sheet_row - 1, endIndex: r.sheet_row }, inheritFromBefore: false } }));
+  if (requests.length) await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests } });
+  // 변경/신규 행 값 쓰기 (연속 열 구간 단위 updateCells, 숨은 ID 포함)
+  const writeReqs = [];
+  for (const r of dbRows) {
+    const sn = snap.get(r.id);
+    const isNew = !sheetById.has(r.id);
+    if (!isNew && sn && sameData(r.data, sn.data) && sn.sheet_row === r.sheet_row) continue;
+    const cells = ds.fields.map(f => ({ col: f.col, value: sheetValue(r.data, f, ds) }));
+    cells.push({ col: ID_COL, value: r.id });
+    cells.sort((a, b) => a.col - b.col);
+    let seg = [cells[0]];
+    const flush = () => writeReqs.push({ updateCells: {
+      range: { sheetId, startRowIndex: r.sheet_row - 1, endRowIndex: r.sheet_row, startColumnIndex: seg[0].col - 1, endColumnIndex: seg[seg.length - 1].col },
+      rows: [{ values: seg.map(c => cellData(c.value)) }], fields: 'userEnteredValue,userEnteredFormat.numberFormat' } });
+    for (let i = 1; i < cells.length; i++) {
+      if (cells[i].col === seg[seg.length - 1].col + 1) seg.push(cells[i]);
+      else { flush(); seg = [cells[i]]; }
+    }
+    flush();
+  }
+  for (let i = 0; i < writeReqs.length; i += 500)
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: writeReqs.slice(i, i + 500) } });
+  // 헤더 행 숨은 ID 제목
+  const headerRow = ds.headerRow || Math.max(1, ds.firstRow - 1);
+  await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${ds.tab}!${col(ID_COL)}${headerRow}`, valueInputOption: 'RAW', requestBody: { values: [['_id']] } });
+  for (const r of dbRows) await saveSnapshot(name, r.id, ds.tab, r.sheet_row, r.data);
+  for (const [id] of snap) if (!dbIds.has(id)) await q('DELETE FROM sync_snapshots WHERE dataset=$1 AND record_id=$2', [name, id]);
+  return { conflicts: 0 };
+}
+
+// ---- 문서형 데이터(입력목록·입고구분·출고구분) 동기화 ----
+function parseListsSheet(values) {
+  const lists = Object.fromEntries(LIST_NAMES.map(n => [n, []]));
+  (values || []).slice(1).forEach(r => r.forEach((v, i) => { if (v && String(v).trim() && LIST_NAMES[i]) lists[LIST_NAMES[i]].push(String(v).trim()); }));
+  return { lists };
+}
+function parseCategorySheet(values) {
+  if (!values || !values.length) return null;
+  const categories = values.slice(1).map(r => String(r[0] || '').trim()).filter(Boolean);
+  const specs = {};
+  (values[0] || []).slice(1, ID_COL - 1).forEach((h, j) => {
+    const name = String(h || '').trim(); if (!name || name === '_id') return;
+    specs[name] = values.slice(1).map(r => String(r[j + 1] || '').trim()).filter(Boolean);
+  });
+  if (!categories.length && !Object.keys(specs).length) return null;
+  const merged = [...categories];
+  Object.keys(specs).forEach(k => { if (!merged.includes(k)) merged.push(k); });
+  return { categories: merged, specs };
+}
+const DOC_DATASETS = [
+  { name: 'lists', table: 'master_lists', id: 'lists', tab: '입력목록', parse: parseListsSheet },
+  { name: 'cat_in', table: 'categories', id: 'cat_in', tab: '입고구분', parse: parseCategorySheet },
+  { name: 'cat_out', table: 'categories', id: 'cat_out', tab: '출고구분', parse: parseCategorySheet },
+];
+async function pullDoc(sheets, doc) {
+  const values = await readSheetValues(sheets, doc.tab, `A1:${col(ID_COL)}500`);
+  if (values === null) return { skipped: true };
+  const sheetData = doc.parse(values);
+  if (!sheetData) return { skipped: true };
+  const dbDoc = await getDoc(doc.table, doc.name, doc.id);
+  const sn = (await snapshots(doc.name)).get(doc.id);
+  const sheetChanged = !sn || !sameData(sheetData, sn.data);
+  const dbChanged = !dbDoc || !sn || !sameData(dbDoc.data, sn.data);
+  if (sheetChanged && dbChanged && dbDoc && !sameData(sheetData, dbDoc.data)) {
+    await addConflict(doc.name, doc.id, dbDoc.data, sheetData, sn ? sn.data : null);
+    return { conflicts: 1 };
+  }
+  if (sheetChanged) {
+    await putDoc(doc.table, doc.name, doc.id, sheetData, doc.tab);
+    await saveSnapshot(doc.name, doc.id, doc.tab, 2, sheetData);
+  }
+  return { conflicts: 0 };
+}
+async function pushDoc(sheets, doc) {
+  const open = await q(`SELECT COUNT(*)::int AS c FROM sync_conflicts WHERE dataset=$1 AND status='open'`, [doc.name]);
+  if (open.rows[0].c) return { conflicts: open.rows[0].c };
+  const dbDoc = await getDoc(doc.table, doc.name, doc.id);
+  if (!dbDoc) return { skipped: true };
+  const sn = (await snapshots(doc.name)).get(doc.id);
+  if (sn && sameData(dbDoc.data, sn.data)) return { conflicts: 0 };
+  await ensureSheetTab(sheets, doc.tab, null);
+  let values;
+  if (doc.name === 'lists') {
+    const lists = dbDoc.data.lists || {};
+    const max = Math.max(0, ...LIST_NAMES.map(n => (lists[n] || []).length));
+    values = [LIST_NAMES.map(n => n)];
+    for (let i = 0; i < max; i++) values.push(LIST_NAMES.map(n => (lists[n] || [])[i] || ''));
+  } else {
+    const { categories = [], specs = {} } = dbDoc.data;
+    const specNames = Object.keys(specs);
+    const max = Math.max(categories.length, ...specNames.map(n => specs[n].length), 0);
+    values = [[doc.name === 'cat_in' ? '입고 구분' : '출고 구분', ...specNames]];
+    for (let i = 0; i < max; i++) values.push([categories[i] || '', ...specNames.map(n => specs[n][i] || '')]);
+  }
+  const width = Math.max(...values.map(v => v.length));
+  await sheets.spreadsheets.values.clear({ spreadsheetId: SHEET_ID, range: `${doc.tab}!A1:${col(Math.max(width, 26))}500` });
+  await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${doc.tab}!A1:${col(width)}${values.length}`, valueInputOption: 'USER_ENTERED', requestBody: { values } });
+  await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${doc.tab}!${col(ID_COL)}1:${col(ID_COL)}2`, valueInputOption: 'RAW', requestBody: { values: [['_id'], [doc.id]] } });
+  await saveSnapshot(doc.name, doc.id, doc.tab, 2, dbDoc.data);
+  return { conflicts: 0 };
+}
+
+// ---- 재고 동기화 (조정값만 양방향, 나머지는 시트 계산값을 가져옴) ----
+const INV_BLOCKS = [[1, '알루미늄', 'G', 'X'], [8, '유리섬유', 'N', 'Y'], [15, '필름', 'U', 'Z']];
+function parseInventorySheet(values) {
+  const items = [];
+  for (let i = 1; i < (values || []).length; i++) for (const [c, cat, , idLetter] of INV_BLOCKS) {
+    const spec = String(values[i][c + 1] || '').trim(); if (!spec) continue;
+    items.push({ id: String(values[i][colIndex(idLetter) - 1] || '').trim() || `inv:${cat}:${spec}`, sheetRow: i + 1,
+      data: { category: cat, spec, inQty: values[i][c + 2] || '', outQty: values[i][c + 3] || '', baseQty: values[i][c + 4] || '',
+        adjustQty: values[i][c + 5] || '', sheetStock: numVal(values[i][c + 6]) } });
+  }
+  return items;
+}
+function colIndex(letters) { let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+async function pullInventory(sheets) {
+  const values = await readSheetValues(sheets, '재고', 'A1:Z200');
+  if (values === null) return { skipped: true };
+  const items = parseInventorySheet(values);
+  const snap = await snapshots('inventory');
+  let conflicts = 0;
+  for (const it of items) {
+    const db = await q('SELECT * FROM inventory_items WHERE id=$1', [it.id]);
+    const row = db.rows[0], sn = snap.get(it.id);
+    if (!row) {
+      await q(`INSERT INTO inventory_items(id,dataset,sheet_tab,sheet_row,data) VALUES($1,'inventory','재고',$2,$3)`, [it.id, it.sheetRow, JSON.stringify(it.data)]);
+      await saveSnapshot('inventory', it.id, '재고', it.sheetRow, it.data);
+      continue;
+    }
+    const sheetAdjChanged = !sn || norm(it.data.adjustQty) !== norm(sn.data.adjustQty);
+    const dbAdjChanged = !sn || norm(row.data.adjustQty) !== norm(sn.data.adjustQty);
+    if (sheetAdjChanged && dbAdjChanged && norm(it.data.adjustQty) !== norm(row.data.adjustQty)) {
+      await addConflict('inventory', it.id, row.data, it.data, sn ? sn.data : null);
+      conflicts++;
+      continue;
+    }
+    if (!dbAdjChanged) {
+      await q(`UPDATE inventory_items SET data=$2, sheet_row=$3, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`,
+        [it.id, JSON.stringify(it.data), it.sheetRow]);
+      await saveSnapshot('inventory', it.id, '재고', it.sheetRow, it.data);
+    }
+  }
+  return { conflicts };
+}
+async function pushInventory(sheets) {
+  const open = await q(`SELECT COUNT(*)::int AS c FROM sync_conflicts WHERE dataset='inventory' AND status='open'`);
+  if (open.rows[0].c) return { conflicts: open.rows[0].c };
+  const snap = await snapshots('inventory');
+  const rows = (await q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL`)).rows;
+  const data = [];
+  for (const r of rows) {
+    const block = INV_BLOCKS.find(([, cat]) => cat === r.data.category); if (!block) continue;
+    const sn = snap.get(r.id);
+    if (!sn || norm(r.data.adjustQty) !== norm(sn.data.adjustQty))
+      data.push({ range: `재고!${block[2]}${r.sheet_row}`, values: [[r.data.adjustQty === '' ? '' : numVal(r.data.adjustQty)]] });
+    data.push({ range: `재고!${block[3]}${r.sheet_row}`, values: [[r.id]] });
+  }
+  if (data.length) await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { valueInputOption: 'USER_ENTERED', data } });
+  for (const r of rows) await saveSnapshot('inventory', r.id, '재고', r.sheet_row, r.data);
+  return { conflicts: 0 };
+}
+
+// ---- 이관 + 동기화 실행 ----
+async function migrateSheetToDb(sheetsArg) {
+  await ensureSchema();
+  const sheets = sheetsArg || syncSheetsClient();
+  const counts = {};
+  for (const [name, ds] of Object.entries(DATASETS)) {
+    if (ds.headers) await ensureSheetTab(sheets, ds.tab, ds.headers, ds.headerRow || 1);
+    else await ensureSheetTab(sheets, ds.tab, null);
+    const rows = (await readDatasetSheet(sheets, ds)) || [];
+    for (const sr of rows) {
+      const id = sr.id || (ds.raji && sr.data.id ? 'raji:' + sr.data.id : newId());
+      await q(`INSERT INTO ${ds.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT(id) DO UPDATE SET dataset=$2,machine=$3,record_type=$4,sheet_tab=$5,sheet_row=$6,data=$7,deleted_at=NULL,updated_at=now()`,
+        [id, name, ds.machine || null, ds.type || null, ds.tab, sr.sheetRow, JSON.stringify(sr.data)]);
+      await saveSnapshot(name, id, ds.tab, sr.sheetRow, sr.data);
+    }
+    counts[name] = rows.length;
+    // 숨은 ID를 시트에 적어 이후 동기화가 행 번호가 아닌 ID로 찾게 한다
+    const dbRows = (await allDbRecords(name)).filter(r => !r.deleted_at);
+    if (dbRows.length) {
+      await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { valueInputOption: 'RAW',
+        data: dbRows.map(r => ({ range: `${ds.tab}!${col(ID_COL)}${r.sheet_row}`, values: [[r.id]] })) } });
+    }
+    const headerRow = ds.headerRow || Math.max(1, ds.firstRow - 1);
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${ds.tab}!${col(ID_COL)}${headerRow}`, valueInputOption: 'RAW', requestBody: { values: [['_id']] } });
+  }
+  for (const doc of DOC_DATASETS) { await pullDoc(sheets, doc); counts[doc.name] = 1; }
+  await pullInventory(sheets);
+  const invCount = await q(`SELECT COUNT(*)::int AS c FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL`);
+  counts.inventory = invCount.rows[0].c;
+  // 레시피가 비어 있으면 시드 26개는 시트 방식 ensureRecipeTab이 만들던 것을 이관 시점에 보장하지 않는다.
+  // (시트에 레시피 탭이 있으면 그대로 이관되고, 없으면 빈 목록으로 시작해 시트에서 채운 뒤 가져오면 된다.)
+  const emails = (process.env.ALLOWED_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  for (const email of emails) await q('INSERT INTO users(email) VALUES($1) ON CONFLICT(email) DO NOTHING', [email]);
+  await setState('migration', { done: true, at: new Date().toISOString(), counts });
+  await setState('lastSync', { at: new Date().toISOString(), direction: 'migrate' });
+  readyCache = { t: Date.now(), v: true };
+  return counts;
+}
+let syncRunning = false;
+async function runSync(direction = 'both') {
+  if (!DATABASE_URL) throw new Error('DATABASE_URL이 설정되지 않았습니다.');
+  if (syncRunning) throw new Error('동기화가 이미 진행 중입니다.');
+  syncRunning = true;
+  try {
+    await ensureSchema();
+    const sheets = syncSheetsClient();
+    const mig = await getState('migration');
+    if (!mig || !mig.done) {
+      if (direction === 'push') throw new Error('먼저 시트에서 가져오기(이관)를 실행하세요.');
+      const counts = await migrateSheetToDb(sheets);
+      return { migrated: true, counts, at: new Date().toISOString() };
+    }
+    let conflicts = 0;
+    if (direction === 'pull' || direction === 'both') {
+      for (const [name, ds] of Object.entries(DATASETS)) conflicts += (await pullDataset(sheets, name, ds)).conflicts || 0;
+      for (const doc of DOC_DATASETS) conflicts += (await pullDoc(sheets, doc)).conflicts || 0;
+      conflicts += (await pullInventory(sheets)).conflicts || 0;
+    }
+    if (direction === 'push') {
+      // 시트 쪽 변경이 있으면 먼저 가져오게 안내 (덮어쓰기 방지)
+      const before = await syncStatus();
+      for (const [name, ds] of Object.entries(DATASETS)) conflicts += (await pullDataset(sheets, name, ds)).conflicts || 0;
+      for (const doc of DOC_DATASETS) conflicts += (await pullDoc(sheets, doc)).conflicts || 0;
+      conflicts += (await pullInventory(sheets)).conflicts || 0;
+      if (conflicts) throw Object.assign(new Error('양쪽에서 다르게 바뀐 항목이 있어 반영을 중단했습니다. 충돌을 먼저 해결하세요.'), { conflicts });
+      void before;
+    }
+    if (direction === 'push' || direction === 'both') {
+      if (conflicts) throw Object.assign(new Error('양쪽에서 다르게 바뀐 항목이 있어 시트 반영을 중단했습니다. 충돌을 먼저 해결하세요.'), { conflicts });
+      for (const [name, ds] of Object.entries(DATASETS)) conflicts += (await pushDataset(sheets, name, ds)).conflicts || 0;
+      for (const doc of DOC_DATASETS) conflicts += (await pushDoc(sheets, doc)).conflicts || 0;
+      conflicts += (await pushInventory(sheets)).conflicts || 0;
+      if (conflicts) throw Object.assign(new Error('충돌이 있어 일부를 반영하지 못했습니다.'), { conflicts });
+    }
+    const at = new Date().toISOString();
+    await setState('lastSync', { at, direction });
+    return { at, conflicts };
+  } finally { syncRunning = false; }
+}
+async function resolveConflict(id, choice) {
+  const r = await q(`SELECT * FROM sync_conflicts WHERE id=$1 AND status='open'`, [id]);
+  const c = r.rows[0]; if (!c) throw new Error('충돌을 찾지 못했습니다.');
+  const doc = DOC_DATASETS.find(d => d.name === c.dataset);
+  if (choice === 'sheet') {
+    if (doc) {
+      await putDoc(doc.table, doc.name, doc.id, c.sheet_data, doc.tab);
+      await saveSnapshot(doc.name, doc.id, doc.tab, 2, c.sheet_data);
+    } else if (c.dataset === 'inventory') {
+      await q(`UPDATE inventory_items SET data=$2, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`, [c.record_id, JSON.stringify(c.sheet_data)]);
+      const row = (await q('SELECT sheet_row FROM inventory_items WHERE id=$1', [c.record_id])).rows[0];
+      await saveSnapshot('inventory', c.record_id, '재고', row ? row.sheet_row : null, c.sheet_data);
+    } else {
+      const ds = DATASETS[c.dataset];
+      if (c.sheet_data === null) {
+        const db = (await allDbRecords(c.dataset)).find(x => x.id === c.record_id);
+        if (db && !db.deleted_at) await deleteRecord(db);
+        await q('DELETE FROM sync_snapshots WHERE dataset=$1 AND record_id=$2', [c.dataset, c.record_id]);
+      } else {
+        await q(`UPDATE ${ds.table} SET data=$2, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`, [c.record_id, JSON.stringify(c.sheet_data)]);
+        const db = (await allDbRecords(c.dataset)).find(x => x.id === c.record_id);
+        await saveSnapshot(c.dataset, c.record_id, ds.tab, db ? db.sheet_row : ds.firstRow, c.sheet_data);
+      }
+    }
+  }
+  // choice==='db'이면 스냅샷을 그대로 둬서 다음 반영 때 DB 값이 시트로 간다
+  await q(`UPDATE sync_conflicts SET status='resolved', resolved_at=now() WHERE id=$1`, [id]);
+  return { ok: true };
+}
+async function recordLogin(email, name) {
+  if (!DATABASE_URL || !email) return;
+  try { await ensureSchema(); await q(`INSERT INTO users(email,name,last_login_at) VALUES($1,$2,now()) ON CONFLICT(email) DO UPDATE SET name=$2,last_login_at=now()`, [email, name || null]); }
+  catch (e) { console.error('사용자 기록 실패', e.message); }
+}
+module.exports = { DATABASE_URL, dbReady, syncStatus, handleDbApi, runSync, resolveConflict, migrateSheetToDb, ensureSchema, recordLogin, serviceAccount };
