@@ -1,19 +1,54 @@
 /* SJ테크 ERP - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
    Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다. */
 const $=s=>document.querySelector(s);
-let me=null, lists={}, recipes=[], state={page:'dashboard', machine:'2', tab:'prod'};
+let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod'};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
 const apiCache=new Map(); const API_TTL=30000;
-async function api(p, opt){
-  const method=(opt&&opt.method)||'GET';
+// 저장 후에는 관련 목록 캐시만 지운다 (전부 지우면 메뉴 이동·목록 재조회가 전부 시트 왕복이 된다)
+function invalidateApiCache(p){
+  const map=[['/api/workorders',['/api/workorders','/api/raji']],
+    ['/api/production',['/api/production','/api/inventory','/api/workorders','/api/raji']],
+    ['/api/workdata',['/api/workdata']],
+    ['/api/movements',['/api/movements','/api/inventory','/api/workorders','/api/raji']],
+    ['/api/inspection',['/api/inspection']],['/api/lists',['/api/lists']],
+    ['/api/raji',['/api/raji']],['/api/inventory',['/api/inventory']]];
+  const hit=map.find(([k])=>p.startsWith(k));
+  if(!hit){ apiCache.clear(); return; }
+  for(const key of [...apiCache.keys()]) if(hit[1].some(pre=>key.startsWith(pre))) apiCache.delete(key);
+}
+async function api(p, opt={}){
+  const {keepCache, ...fetchOpt}=opt;
+  const method=fetchOpt.method||'GET';
   if(method==='GET'&&p!=='/api/me'){ const hit=apiCache.get(p); if(hit&&Date.now()-hit.t<API_TTL) return hit.v; }
-  const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...opt});
+  const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...fetchOpt});
   const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'}));
   if(r.status===401 && p!=='/api/me'){ location.href='/auth/google'; throw new Error('로그인 화면으로 이동합니다.'); }
   if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
-  if(method==='GET'&&p!=='/api/me') apiCache.set(p,{t:Date.now(),v:j}); else apiCache.clear(); // 저장 후에는 새로 읽음
+  if(method==='GET'&&p!=='/api/me') apiCache.set(p,{t:Date.now(),v:j});
+  else if(method!=='GET'&&!keepCache) invalidateApiCache(p);
   return j;
 }
+// 낙관적 저장: 팝업을 먼저 닫고 화면에 먼저 반영한 뒤 실제 저장은 뒤에서 한다.
+// 실패하면 알리고 해당 목록을 서버 값으로 다시 불러온다.
+let pendingSaves=0;
+function showPending(){
+  let el=document.getElementById('save-pending');
+  if(!el){ el=document.createElement('div'); el.id='save-pending'; el.textContent='저장 중…';
+    el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:9999;background:#1c2128;color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+    document.body.appendChild(el); }
+  el.style.display=pendingSaves?'':'none';
+}
+window.addEventListener('beforeunload',e=>{ if(pendingSaves>0){ e.preventDefault(); e.returnValue=''; } });
+function optimisticSave(requestFn, onOk, resyncPaths){
+  pendingSaves++; showPending();
+  requestFn().then(r=>{ if(onOk) onOk(r); }).catch(err=>{
+    alert('저장하지 못했습니다: '+err.message+'\n목록을 서버 값으로 다시 불러옵니다.');
+    (resyncPaths||[]).forEach(p=>invalidateApiCache(p)); render();
+  }).finally(()=>{ pendingSaves--; showPending(); });
+}
+function patchCache(path, fn){ const hit=apiCache.get(path); if(hit){ fn(hit.v); hit.t=Date.now(); } }
+function shiftRows(rows, fromRow, delta){ (rows||[]).forEach(r=>{ if(r._sheetRow>=fromRow) r._sheetRow+=delta; }); }
+function todayKST(){ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date()); }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function today(){ return new Date().toISOString().slice(0,10); }
 if(localStorage.getItem('dark')==='1') document.body.classList.add('dark');
@@ -190,6 +225,7 @@ async function init(){
     api('/api/categories').catch(()=>null),
     api('/api/workorders').catch(()=>({rows:[]})),
     api('/api/inventory').catch(()=>({items:[]}))]);
+  syncInfo=me.sync||null;
   lists=l.lists||{}; if(l.warning) alert(l.warning);
   recipes=rec.rows||[]; if(cat) categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
   render();
@@ -212,10 +248,63 @@ function menu(){
   const low=invItems.filter(x=>x.stock<3000).length;
   return `<aside class="sidebar"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div></div>
   ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${sideIcon(icon)}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
+  ${syncBlockHtml()}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
   <button onclick="toggleDark()">${sideIcon(document.body.classList.contains('dark')?'sun':'moon')}${document.body.classList.contains('dark')?'밝은 모드':'다크 모드'}</button>
   <a href="/auth/logout"><button>로그아웃</button></a></div></aside>`;
 }
+
+function syncTimeText(){
+  if(!syncInfo) return '';
+  if(syncInfo.needsMigration) return '시트에서 가져오기를 누르면 이관이 시작됩니다';
+  if(!syncInfo.lastSyncAt) return '아직 동기화한 적 없음';
+  const d=new Date(syncInfo.lastSyncAt);
+  const parts=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(d);
+  const get=t=>parts.find(x=>x.type===t)?.value||'';
+  const todayParts=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric'}).formatToParts(new Date());
+  const isToday=get('month')===todayParts.find(x=>x.type==='month')?.value && get('day')===todayParts.find(x=>x.type==='day')?.value;
+  return `마지막 동기화 ${isToday?'':get('month')+'/'+get('day')+' '}${get('hour')}:${get('minute')} 완료`;
+}
+function syncBlockHtml(){
+  if(!syncInfo||!syncInfo.configured) return '';
+  const conflicts=(syncInfo.conflicts||[]).length;
+  return `<div class="side-sync">
+    <button onclick="runSync('push')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'시트에 반영'}</button>
+    <button onclick="runSync('pull')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'시트에서 가져오기'}</button>
+    ${conflicts?`<button class="side-sync-conflict" onclick="openSyncConflicts()">충돌 ${conflicts}건 해결</button>`:''}
+    <div class="side-sync-time">${esc(syncTimeText())}</div>
+  </div>`;
+}
+window.runSync=async direction=>{
+  if(syncing) return;
+  syncing=true; render();
+  try{
+    const r=await api('/api/sync',{method:'POST',body:JSON.stringify({direction})});
+    syncInfo=r.status||syncInfo;
+    apiCache.clear();
+    const [l,rec,cat,wo,inv]=await Promise.all([api('/api/lists'),api('/api/recipes'),api('/api/categories'),api('/api/workorders'),api('/api/inventory')]);
+    lists=l.lists||{}; recipes=rec.rows||[]; categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
+  }catch(e){
+    alert('동기화하지 못했습니다: '+e.message);
+    try{ syncInfo=await api('/api/sync/status'); }catch{}
+  }finally{ syncing=false; render(); }
+};
+window.openSyncConflicts=()=>{
+  const rows=(syncInfo&&syncInfo.conflicts)||[];
+  const brief=v=>v?esc(Object.values(v).filter(x=>x!==''&&x!=null).slice(0,5).join(' · ')):'(삭제됨)';
+  openModal(`<h3>동기화 충돌</h3><p style="color:#667085">양쪽에서 다르게 바뀐 항목입니다. 어느 쪽 값을 쓸지 고르세요. DB 값을 고르면 다음 시트 반영 때 시트로 갑니다.</p>
+  ${rows.map(c=>`<div class="sync-conflict"><b>${esc(c.dataset)}</b>
+    <div>DB: ${brief(c.db)}</div><div>시트: ${brief(c.sheet)}</div>
+    <button onclick="resolveSyncConflict(${c.id},'db')">DB 값 사용</button>
+    <button onclick="resolveSyncConflict(${c.id},'sheet')">시트 값 사용</button></div>`).join('')||'<p>충돌이 없습니다.</p>'}
+  <button type="button" onclick="closeModal()">닫기</button>`);
+};
+window.resolveSyncConflict=async(id,choice)=>{
+  try{
+    const r=await api(`/api/sync/conflicts/${id}/resolve`,{method:'POST',body:JSON.stringify({choice})});
+    syncInfo=r.status||syncInfo; apiCache.clear(); closeModal(); render();
+  }catch(e){ alert('충돌을 해결하지 못했습니다: '+e.message); }
+};
 function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
 window.go=go;
 async function render(){
@@ -330,7 +419,14 @@ window.openAdjust=(category,spec)=>{
   <p style="color:#667085">조정값을 바꾸면 시트 재고와 현재고가 함께 바뀝니다.</p>
   <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitAdjust=async(e,category,row)=>{ e.preventDefault(); const b=formData(e.target); try{ await api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,row,adjust:b.adjust})}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitAdjust=(e,category,row)=>{ e.preventDefault(); const b=formData(e.target);
+  const x=invItems.find(i=>i.category===category&&i._sheetRow===row);
+  if(x){ const old=Number(String(x.adjustQty).replace(/,/g,''))||0, val=b.adjust===''?0:Number(b.adjust)||0;
+    x.adjustQty=b.adjust; x.stock=(Number(x.stock)||0)+(val-old); x.low=x.stock<3000; x.negative=x.stock<0;
+    patchCache('/api/inventory',v=>{ v.items=invItems; v.lowCount=invItems.filter(i=>i.stock<3000).length; v.negativeCount=invItems.filter(i=>i.stock<0).length; }); }
+  closeModal(); render();
+  optimisticSave(()=>api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,row,adjust:b.adjust}),keepCache:true}),null,['/api/inventory']);
+  return false; };
 async function inspectionPage(){
   const d=await api('/api/inspection'); d.rows=d.rows||[];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
@@ -350,7 +446,14 @@ window.openInspForm=row=>{
   <label>비고</label><input name="비고" value="${esc(r['비고'])}">
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitInsp=async(e,row)=>{ e.preventDefault(); const b=formData(e.target); try{ if(row) await api(`/api/inspection/${row}`,{method:'PUT',body:JSON.stringify(b)}); else await api('/api/inspection',{method:'POST',body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitInsp=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
+  patchCache('/api/inspection',v=>{ v.rows=v.rows||[];
+    if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
+    else { shiftRows(v.rows,2,1); v.rows.unshift({...b,_sheetRow:2}); } });
+  closeModal(); render();
+  optimisticSave(()=>row?api(`/api/inspection/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
+                       :api('/api/inspection',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/inspection']);
+  return false; };
 function masterPage(){
   const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['필름2 거래처','필름2거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['필름2 규격','필름2규격']];
   const card=([title,key])=>{ const arr=lists[key]||[]; return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
@@ -366,15 +469,21 @@ function masterPage(){
   <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피 추가·수정·삭제는 작업일보 시트의 레시피 탭에서 하세요.</p>
   <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th></tr></thead><tbody>${recipeRows||'<tr><td>레시피가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
-async function reloadLists(){ try{ const l=await api('/api/lists'); lists=l.lists; }catch(e){} render(); }
-window.addListItem=async key=>{
+window.addListItem=key=>{
   const input=document.getElementById('add-'+key), value=input.value.trim();
   if(!value){ alert('새 항목을 입력하세요.'); return; }
-  try{ await api('/api/lists',{method:'POST',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
+  if((lists[key]||[]).includes(value)){ alert('이미 있는 항목입니다.'); return; }
+  lists[key]=[...(lists[key]||[]),value];
+  patchCache('/api/lists',v=>{ v.lists=lists; });
+  render();
+  optimisticSave(()=>api('/api/lists',{method:'POST',body:JSON.stringify({category:key,value}),keepCache:true}),null,['/api/lists']);
 };
-window.deleteListItem=async (key,value)=>{
+window.deleteListItem=(key,value)=>{
   if(!confirm(value+' 항목을 삭제할까요?')) return;
-  try{ await api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value})}); await reloadLists(); }catch(err){ alert(err.message); }
+  lists[key]=(lists[key]||[]).filter(v=>v!==value);
+  patchCache('/api/lists',v=>{ v.lists=lists; });
+  render();
+  optimisticSave(()=>api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value}),keepCache:true}),null,['/api/lists']);
 };
 // ---- 폼 ----
 function openModal(html){ $('#modal').innerHTML=`<div class="modal"><div class="box">${html}</div></div>`;
@@ -440,9 +549,28 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
     const diff=[['알루미늄',rec['알루미늄규격'],b['알루미늄규격']],['유리섬유',rec['유리섬유규격'],b['유리섬유규격']],['필름',rec['필름규격'],film]]
       .filter(([,a,c])=>a && a!==c).map(([n,a,c])=>`${n}: 평소 ${a} → 입력 ${c||'(빈칸)'}`);
     if(diff.length && !confirm('평소와 다른 규격입니다.\n'+diff.join('\n')+'\n\n이대로 저장할까요?')) return false;
-  } try{ if(row) await api(`/api/production/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/production',{method:'POST', body:JSON.stringify(b)}); closeModal(); await loadWorkOrders(); render(); }catch(err){ alert(err.message); } return false; };
-window.saveQty=async(m,row)=>{ const v=document.getElementById('qty-'+row).value; try{ const r=await api(`/api/production/${m}/${row}/qty`,{method:'PATCH', body:JSON.stringify({qty:v})}); await loadWorkOrders(); }catch(err){ alert(err.message); } };
-window.saveNote=async(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value; const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`; try{ await api(path,{method:'PATCH', body:JSON.stringify({note:v})}); }catch(err){ alert(err.message); } };
+  }
+  const firstRow=m==='2'?5:4, cacheKey=`/api/production?machine=${m}`;
+  patchCache(cacheKey,v=>{ v.rows=v.rows||[];
+    if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
+    else { shiftRows(v.rows,firstRow,1); v.rows.unshift({...b,생산량:'',비고:'',_sheetRow:firstRow}); } });
+  for(const key of [...apiCache.keys()]) if(key.startsWith(cacheKey+'&limit')) apiCache.delete(key); // 현황판용 캐시만 새로 읽음
+  invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
+  closeModal(); render();
+  optimisticSave(()=>row?api(`/api/production/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
+                       :api('/api/production',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/production','/api/workorders']);
+  return false; };
+window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
+  if(curRows[row]) curRows[row]['생산량']=v;
+  invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
+  optimisticSave(()=>api(`/api/production/${m}/${row}/qty`,{method:'PATCH',body:JSON.stringify({qty:v}),keepCache:true}),
+    r=>{ if(r.workOrder){ const o=workOrders.find(x=>x['번호']===r.workOrder['번호']);
+      if(o){ o['생산수량']=r.workOrder['생산수량']; o['상태']=r.workOrder['상태']; syncWoCache(); } } },
+    ['/api/production','/api/workorders']); };
+window.saveNote=(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value;
+  const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`;
+  if(curRows[row]) curRows[row]['비고']=v;
+  optimisticSave(()=>api(path,{method:'PATCH',body:JSON.stringify({note:v}),keepCache:true}),null,[kind==='prod'?'/api/production':'/api/workdata']); };
 window.openWorkForm=(m, pre, row)=>{
   const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
   openModal(`<h3>${M[m].name} 작업데이터 ${edit?'수정':'입력'}</h3><form onsubmit="return submitWork(event,'${m}',${row||'null'})">
@@ -452,7 +580,14 @@ window.openWorkForm=(m, pre, row)=>{
   <p style="color:#667085">비고는 목록에서 즉석으로 입력하세요.</p>
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitWork=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)}; try{ if(row) await api(`/api/workdata/${m}/${row}`,{method:'PUT', body:JSON.stringify(b)}); else await api('/api/workdata',{method:'POST', body:JSON.stringify(b)}); closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitWork=(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
+  patchCache(`/api/workdata?machine=${m}`,v=>{ v.rows=v.rows||[];
+    if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
+    else { shiftRows(v.rows,3,1); v.rows.unshift({...b,_sheetRow:3}); } });
+  closeModal(); render();
+  optimisticSave(()=>row?api(`/api/workdata/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
+                       :api('/api/workdata',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/workdata']);
+  return false; };
 window.openMoveForm=(t,row,copy)=>{
   const label=t==='in'?'입고':'출고', src=row?curRows[row]||{}:{}, r=copy?{...src,'날짜':today()}:src, edit=!!row&&!copy;
   const cat=categories[t]||{categories:[],specs:{}};
@@ -480,18 +615,51 @@ window.openMoveForm=(t,row,copy)=>{
     form.querySelector('[name="수량"]').value=o['계획수량']||'';
   });
 };
-window.submitMove=async(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)}; try{ if(row) await api(`/api/movements/${t}/${row}`,{method:'PUT',body:JSON.stringify(b)}); else await api('/api/movements',{method:'POST',body:JSON.stringify(b)}); closeModal(); await loadWorkOrders(); render(); }catch(err){ alert(err.message); } return false; };
+window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)};
+  const sortRows=rows=>rows.sort((a,c)=>String(c['날짜']).localeCompare(String(a['날짜']))||c._sheetRow-a._sheetRow);
+  patchCache(`/api/movements?type=${t}`,v=>{ v.rows=v.rows||[];
+    if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
+    else { shiftRows(v.rows,3,1); v.rows.push({...b,_sheetRow:3}); }
+    sortRows(v.rows); });
+  apiCache.delete(`/api/movements?type=${t==='in'?'out':'in'}`);
+  invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
+  if(t==='out'&&b['작업지시번호']){ const o=workOrders.find(x=>x['번호']===b['작업지시번호']);
+    if(o){ o['상태']='출고완료'; o['출고일']=b['날짜']; syncWoCache(); } }
+  closeModal(); render();
+  optimisticSave(()=>row?api(`/api/movements/${t}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
+                       :api('/api/movements',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/movements','/api/workorders']);
+  return false; };
 window.copyProd=(m,row)=>openProdForm(m,row,true);
 window.copyMove=(t,row)=>openMoveForm(t,row,true);
-window.deleteRow=async path=>{
+window.deleteRow=path=>{
   if(!confirm('이 기록을 삭제할까요? 시트에서도 지워집니다.')) return;
-  try{ await api(path,{method:'DELETE'}); render(); }catch(err){ alert(err.message); }
+  const row=Number(path.split('/').pop());
+  const cacheKey=path.startsWith('/api/workorders')?'/api/workorders'
+    :path.startsWith('/api/production')?`/api/production?machine=${path.split('/')[3]}`
+    :path.startsWith('/api/workdata')?`/api/workdata?machine=${path.split('/')[3]}`
+    :path.startsWith('/api/movements')?`/api/movements?type=${path.split('/')[3]}`
+    :path.startsWith('/api/inspection')?'/api/inspection':null;
+  const target=(curList.rows||[]).find(r=>r._sheetRow===row);
+  if(path.startsWith('/api/production')&&target&&target['작업지시번호']){
+    const qty=Number(String(target['생산량']||'').replace(/,/g,''))||0;
+    const o=workOrders.find(x=>x['번호']===target['작업지시번호']);
+    if(o&&qty){ o['생산수량']=Math.max(0,(Number(String(o['생산수량']).replace(/,/g,''))||0)-qty);
+      if(o['상태']!=='출고완료'&&o['상태']!=='보류')
+        o['상태']=(Number(String(o['계획수량']).replace(/,/g,''))>0&&o['생산수량']>=Number(String(o['계획수량']).replace(/,/g,'')))?'작업완료':(o['생산수량']>0?'작업중':'대기');
+      syncWoCache(); }
+    invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
+  }
+  if(path.startsWith('/api/workorders')){ workOrders=workOrders.filter(o=>o._sheetRow!==row); shiftRows(workOrders,row+1,-1); syncWoCache(); }
+  else if(cacheKey) patchCache(cacheKey,v=>{ v.rows=(v.rows||[]).filter(r=>r._sheetRow!==row); shiftRows(v.rows,row+1,-1); });
+  render();
+  optimisticSave(()=>api(path,{method:'DELETE',keepCache:true}),null,[path.split('/').slice(0,3).join('/'),'/api/workorders']);
 };
 
 // ---- 작업지시 ----
 let workOrders=[], categories={in:{categories:[],specs:{}},out:{categories:[],specs:{}}}, invItems=[];
 const numFmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return Number.isFinite(n)?n.toLocaleString('ko-KR'):'0'; };
 async function loadWorkOrders(){ try{ workOrders=(await api('/api/workorders')).rows||[]; }catch(e){ workOrders=[]; } return workOrders; }
+function syncWoCache(){ apiCache.set('/api/workorders',{t:Date.now(),v:{ok:true,rows:workOrders}}); }
 function woBadge(s){ const cls={'작업완료':'st-done','출고완료':'st-shipped','작업중':'st-ing','보류':'st-hold'}[s]||''; return `<span class="badge ${cls}">${esc(s||'대기')}</span>`; }
 async function workOrderPage(){
   await loadWorkOrders();
@@ -518,9 +686,22 @@ window.openWoForm=row=>{
   <label>비고</label><input name="비고" value="${esc(o['비고']||'')}">
   <button class="primary" type="submit">${row?'수정 저장':'저장 (번호 자동 부여)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
-window.submitWo=async(e,row)=>{ e.preventDefault(); const b=formData(e.target);
+window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
   if(!b['거래처']||!b['제품']||!b['규격']){ alert('거래처·제품·규격을 입력하세요.'); return false; }
-  try{ if(row){ await api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b)}); } else { const r=await api('/api/workorders',{method:'POST',body:JSON.stringify(b)}); } closeModal(); render(); }catch(err){ alert(err.message); } return false; };
+  if(row){
+    const o=workOrders.find(x=>x._sheetRow===row);
+    if(o) Object.assign(o,{거래처:b['거래처'],제품:b['제품'],규격:b['규격'],세분화규격:b['세분화규격']||'',계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',비고:b['비고']||''});
+    syncWoCache(); closeModal(); render();
+    optimisticSave(()=>api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workorders']);
+  } else {
+    const prefix='WO-'+todayKST().replace(/-/g,'').slice(2)+'-';
+    const seq=workOrders.filter(o=>String(o['번호']).startsWith(prefix)).reduce((mx,o)=>Math.max(mx,Number(String(o['번호']).slice(prefix.length))||0),0)+1;
+    const o={거래처:b['거래처'],등록일:todayKST(),제품:b['제품'],규격:b['규격'],계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',출고일:'',비고:b['비고']||'',번호:prefix+String(seq).padStart(2,'0'),생산수량:0,상태:b['상태']||'대기',세분화규격:b['세분화규격']||'',_sheetRow:4};
+    shiftRows(workOrders,4,1); workOrders.unshift(o); syncWoCache(); closeModal(); render();
+    optimisticSave(()=>api('/api/workorders',{method:'POST',body:JSON.stringify(b),keepCache:true}),
+      r=>{ if(r['번호']&&r['번호']!==o['번호']){ o['번호']=r['번호']; if(state.page==='wo') render(); } },['/api/workorders']);
+  }
+  return false; };
 window.openMachineSelect=number=>{
   const o=workOrders.find(x=>x['번호']===number);
   if(o && ['작업완료','출고완료','보류'].includes(o['상태'])){ alert(o['번호']+'은(는) '+o['상태']+' 상태라 새로 작업할 수 없습니다.'); return; }
@@ -839,10 +1020,10 @@ function gapjiPaper(){
   }).join('')+'</tr>').join('');
   return '<div class="paper cert-paper"><div class="cert-sheet"><table class="cert-form">'+colgroup+'<tbody>'+rows+'</tbody></table></div></div>';
 }
-window.saveRaji=async()=>{
-  try{ const r=await api('/api/raji',{method:'POST',body:JSON.stringify(rajiDraft)});
-    rajiDraft.id=r.id; rajiSaved=true; render();
-  }catch(err){ alert(err.message); }
+window.saveRaji=()=>{
+  rajiSaved=true; const el=document.getElementById('raji-save-state'); if(el) el.textContent='저장됨';
+  optimisticSave(()=>api('/api/raji',{method:'POST',body:JSON.stringify(rajiDraft),keepCache:true}),
+    r=>{ rajiDraft.id=r.id; invalidateApiCache('/api/raji'); },['/api/raji']);
 };
 window.printRaji=()=>{ document.body.classList.add('printing'); window.print(); setTimeout(()=>document.body.classList.remove('printing'),500); };
 
