@@ -116,16 +116,25 @@ function sheetsClient(sess) {
   const client = oauthClient(); client.setCredentials({ access_token: sess.accessToken, refresh_token: sess.refreshToken });
   return google.sheets({ version: 'v4', auth: client });
 }
+// 속도: 시트 읽기 캐시 (짧은 TTL). 쓰기 요청이 오면 전부 무효화해 낡은 데이터를 보지 않는다.
+const readCache = new Map();
+const READ_TTL = 20000;
+app.use((req, res, next) => { if (req.method !== 'GET') readCache.clear(); next(); });
 async function readRange(sess, range) {
+  const key = SHEET_ID + '|' + (sess.email || '') + '|' + range;
+  const hit = readCache.get(key);
+  if (hit && Date.now() - hit.t < READ_TTL) return hit.v;
   const r = await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range });
-  return r.data.values || [];
+  const v = r.data.values || [];
+  readCache.set(key, { t: Date.now(), v });
+  return v;
 }
 function col(n) { let s = ''; while (n > 0) { n -= 1; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); } return s; }
 
 const MACHINES = {
-  '2': { tab: '2호기', firstRow: 5, ncols: 15, qtyCol: 11, noteCol: 12, workTab: '2호기 데이터', workFirstRow: 3, workCols: 8, workFields: ['알루미늄', '유리섬유', '리와인더'] },
-  '5': { tab: '5호기', firstRow: 4, ncols: 17, qtyCol: 11, noteCol: 13, workTab: '5호기데이터', workFirstRow: 3, workCols: 11, workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
-  '3': { tab: '3호기', firstRow: 4, ncols: 22, qtyCol: 15, noteCol: 16, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
+  '2': { tab: '2호기', firstRow: 5, ncols: 15, woCol: 16, qtyCol: 11, noteCol: 12, workTab: '2호기 데이터', workFirstRow: 3, workCols: 8, workFields: ['알루미늄', '유리섬유', '리와인더'] },
+  '5': { tab: '5호기', firstRow: 4, ncols: 17, woCol: 18, qtyCol: 11, noteCol: 13, workTab: '5호기데이터', workFirstRow: 3, workCols: 11, workFields: ['알루미늄', '유리섬유', '리와인더', '프레스', '히터온도', '보조온도'] },
+  '3': { tab: '3호기', firstRow: 4, ncols: 22, woCol: 23, qtyCol: 15, noteCol: 16, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
 };
 function parseLists(values) {
   const names = ['거래처', '품목', '제품규격', '알루미늄거래처', '유리섬유거래처', '필름거래처', '필름2거래처', '알루미늄규격', '유리섬유규격', '필름규격', '필름2규격'];
@@ -175,9 +184,10 @@ function rowsToObjects(values, headers) { return values.map((r, i) => { const o 
 app.get('/api/production', requireAuth, async (req, res) => {
   const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   try {
-    const v = await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow + 2000}`);
+    const limit = Math.min(2000, Math.max(10, Number(req.query.limit) || 2000));
+    const v = await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.woCol)}${m.firstRow + limit}`);
     const headers = prodHeaders(m);
-    const rows = rowsToObjects(v.filter(r => r[0]), headers).map(o => ({ ...o, _sheetRow: m.firstRow + o._row }));
+    const rows = v.map((r, i) => ({ r, i })).filter(x => x.r[0]).map(({ r, i }) => { const o = { _sheetRow: m.firstRow + i, '작업지시번호': r[m.woCol - 1] || '' }; headers.forEach((h, j) => o[h] = r[j] || ''); return o; });
     res.json({ ok: true, machine: req.query.machine, rows }); // 시트는 이미 최신순으로 뒤집혀 있음
   } catch (e) { res.status(502).json({ ok: false, error: '시트를 읽지 못했습니다: ' + e.message }); }
 });
@@ -193,6 +203,7 @@ app.post('/api/production', requireAuth, async (req, res) => {
     const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === m.tab).properties.sheetId;
     await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: m.firstRow - 1, endIndex: m.firstRow }, inheritFromBefore: false } }] } });
     await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${m.firstRow}:${col(m.ncols)}${m.firstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    if (b['작업지시번호']) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.woCol)}${m.firstRow}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['작업지시번호']]] } });
     res.json({ ok: true, row: m.firstRow, note: '시트 맨 위에 행이 추가됐습니다. 생산량은 목록에서 따로 입력하세요.' });
   } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
 });
@@ -228,8 +239,8 @@ async function bomLog(sess, machineName, sheetRow, materials, delta, note) {
   return values.map(v => ({ category: v[3], spec: v[4], qty: delta }));
 }
 async function readProdRow(sess, m, row) {
-  const cur = (await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.ncols)}${row}` })).data.values?.[0] || [];
-  const obj = {}; prodHeaders(m).forEach((h, i) => obj[h] = cur[i] || '');
+  const cur = (await sheetsClient(sess).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.tab}!A${row}:${col(m.woCol)}${row}` })).data.values?.[0] || [];
+  const obj = {}; prodHeaders(m).forEach((h, i) => obj[h] = cur[i] || ''); obj['작업지시번호'] = cur[m.woCol - 1] || '';
   return { cur, obj };
 }
 // 생산량만 따로 입력·저장
@@ -244,7 +255,8 @@ app.patch('/api/production/:machine/:row/qty', requireAuth, async (req, res) => 
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.qtyCol)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[qty]] } });
     const delta = (qty === '' ? 0 : qty) - oldQty;
     const deducted = await bomLog(req.session, m.tab, row, bomMaterials(m, obj), delta);
-    res.json({ ok: true, bom: deducted });
+    const wo = obj['작업지시번호'] ? await adjustWorkOrderQty(req.session, obj['작업지시번호'], delta).catch(() => null) : null;
+    res.json({ ok: true, bom: deducted, workOrder: wo });
   } catch (e) { res.status(502).json({ ok: false, error: '생산량을 저장하지 못했습니다: ' + e.message }); }
 });
 // 비고만 즉석 입력·저장 (생산량과 같은 방식)
@@ -278,6 +290,8 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
         await bomLog(req.session, m.tab, row, newM, qtyNow, '수정으로 재차감');
       }
     }
+    const woNum = b['작업지시번호'] ?? cur[m.woCol - 1] ?? '';
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.tab}!${col(m.woCol)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[woNum]] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
@@ -330,8 +344,8 @@ app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
 app.get('/api/movements', requireAuth, async (req, res) => {
   const tab = req.query.type === 'out' ? '출고' : '입고';
   try {
-    const v = await readRange(req.session, `${tab}!A3:G2000`); // 1행 제목, 2행 헤더, 3행부터 데이터
-    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', _sheetRow: i + 3 }))
+    const v = await readRange(req.session, `${tab}!A3:H2000`); // 1행 제목, 2행 헤더, 3행부터 데이터. H열 작업지시번호
+    const rows = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업상태: r[6] || '', 작업지시번호: r[7] || '', _sheetRow: i + 3 }))
       .filter(r => r['날짜'] && r['날짜'] !== '날짜')
       .sort((a, b) => String(b['날짜']).localeCompare(String(a['날짜'])) || b._sheetRow - a._sheetRow); // 최신순
     res.json({ ok: true, type: req.query.type || 'in', rows });
@@ -345,7 +359,8 @@ app.post('/api/movements', requireAuth, async (req, res) => {
     const sheets = sheetsClient(req.session);
     const sheetId = (await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID })).data.sheets.find(s => s.properties.title === tab).properties.sheetId;
     await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 2, endIndex: 3 }, inheritFromBefore: false } }] } });
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A3:G3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] || '', b['작업상태'] || '']] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A3:H3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] || '', b['작업상태'] || '', b['작업지시번호'] || '']] } });
+    if (tab === '출고' && b['작업지시번호']) await completeWorkOrderShipment(req.session, b['작업지시번호'], b['날짜']).catch(() => null);
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '입출고를 저장하지 못했습니다: ' + e.message }); }
 });
@@ -356,9 +371,10 @@ app.put('/api/movements/:type/:row', requireAuth, async (req, res) => {
   if (!Number.isInteger(row) || row < 2) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
   if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null || b['수량'] === '') return res.status(400).json({ ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
   try {
-    const cur = (await sheetsClient(req.session).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:G${row}` })).data.values?.[0] || [];
-    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:G${row}`, valueInputOption: 'USER_ENTERED',
-      requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] ?? cur[5] ?? '', cur[6] || '']] } });
+    const cur = (await sheetsClient(req.session).spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:H${row}` })).data.values?.[0] || [];
+    await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:H${row}`, valueInputOption: 'USER_ENTERED',
+      requestBody: { values: [[b['날짜'], b['거래처'] || '', b['품목'], b['규격'], b['수량'], b['비고'] ?? cur[5] ?? '', cur[6] || '', b['작업지시번호'] ?? cur[7] ?? '']] } });
+    if (tab === '출고' && (b['작업지시번호'] ?? cur[7])) await completeWorkOrderShipment(req.session, b['작업지시번호'] ?? cur[7], b['날짜']).catch(() => null);
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '입출고를 수정하지 못했습니다: ' + e.message }); }
 });
@@ -378,9 +394,10 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
       const bv = await readRange(req.session, `${BOM_TAB}!A2:G5000`);
       const sums = {};
       bv.forEach(r => { const k = (r[3] || '') + '|' + (r[4] || ''); sums[k] = (sums[k] || 0) + (Number(String(r[5] || '').replace(/,/g, '')) || 0); });
-      items.forEach(x => { x.bomQty = sums[x.category + '|' + x.spec] || 0; x.stock = x.sheetStock - x.bomQty; x.negative = x.stock < 0; });
+      items.forEach(x => { x.bomQty = sums[x.category + '|' + x.spec] || 0; x.stock = x.sheetStock - x.bomQty; x.negative = x.stock < 0; x.low = x.stock < 3000; });
     } catch { /* BOM차감 탭 없음 */ }
-    res.json({ ok: true, items, negativeCount: items.filter(x => x.negative).length });
+    items.forEach(x => { if (x.low === undefined) x.low = x.stock < 3000; });
+    res.json({ ok: true, items, negativeCount: items.filter(x => x.negative).length, lowCount: items.filter(x => x.low).length });
   } catch (e) { res.status(502).json({ ok: false, error: '재고를 읽지 못했습니다: ' + e.message }); }
 });
 // ---- 설비점검 (작업일보 시트 '설비점검' 탭, 없으면 자동 생성) ----
@@ -454,6 +471,7 @@ app.delete('/api/production/:machine/:row', requireAuth, async (req, res) => {
     const qty = Number(String(obj['생산량'] || '').replace(/,/g, '')) || 0;
     await deleteSheetRow(req.session, m.tab, row);
     if (qty) await bomLog(req.session, m.tab, row, bomMaterials(m, obj), -qty, '작업일보 삭제 - 차감 되돌림');
+    if (qty && obj['작업지시번호']) await adjustWorkOrderQty(req.session, obj['작업지시번호'], -qty).catch(() => null);
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
 });
@@ -475,6 +493,246 @@ app.delete('/api/inspection/:row', requireAuth, async (req, res) => {
   try { await deleteSheetRow(req.session, '설비점검', row); res.json({ ok: true }); }
   catch (e) { res.status(502).json({ ok: false, error: '삭제하지 못했습니다: ' + e.message }); }
 });
+
+// ---- 자재 레시피 (품목+제품규격 기준 자동 채우기) ----
+const RECIPE_TAB = '레시피';
+const RECIPE_SEED = [["612#ALGCPE(1차)", "40*850", "40*850", "612#847", "20*845"], ["612#ALGCPE", "40*850", "1차 반제품", "", "40*840"], ["612#ALGCPE(1차)", "40*1020", "40*1020", "612#1015", "20*1015"], ["612#ALGCPE", "40*1020", "1차 반제품", "", "40*1010"], ["612#ALGCPE", "40*885", "40*885", "612#882", "20*880"], ["612#ALGCPE(1차)", "40*885", "1차 반제품", "", "40*875"], ["ALPE", "100*500", "100*500", "", "40*495"], ["ALPE", "100*700", "100*700", "", "40*695"], ["ALPE", "200*700", "200*700", "", "40*695"], ["612#ALGCPE(1차)", "10*1220", "6*1220", "612#1215", "20*1215"], ["612#ALGCPE", "10*1220", "1차 반제품", "", "30*1210"], ["611#ALGC", "10*1005", "6*1005", "611#1003", "20*1000"], ["618-10", "10*1005", "6*1020", "618#1005", "20*1000"], ["ALPE", "35*1250", "35*1250", "", "38*1240"], ["312#ALGC", "10*1020", "6*1020", "612#1015", "20*1015"], ["312#ALGC", "10*1090", "6*1090", "611#1085", "20*1085"], ["611#ALGC", "10*1020", "6*1020", "611#1015", "20*1015"], ["312#ALGC(삼성전자)", "10*1020", "6*1020", "612#1015", "30*1015"], ["612#ALGC", "10*1220", "6*1220", "612#1215", "20*1215"], ["612#ALGC", "10*1225", "6*1225", "612#1215", "20*1215"], ["612#ALGC", "10*1245", "6*1245", "612#1240", "20*1240"], ["612#ALGC", "40*1020", "40*1020", "612#1015", "20*1015"], ["ALPE+장섬유", "100*750", "100*750", "장섬유750", "35*745"], ["309#ALGC", "10*1020", "6*1020", "309#1015", "20*1015"], ["612#ALGC", "10*1020", "6*1020", "612#1015", "20*1015"], ["612#ALGC", "10*1030", "6*1020", "612#1025", "20*1025"]];
+async function ensureRecipeTab(sess) {
+  const sheets = sheetsClient(sess);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
+  if (!meta.data.sheets.find(x => x.properties.title === RECIPE_TAB)) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: RECIPE_TAB } } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${RECIPE_TAB}!A1:E${RECIPE_SEED.length + 1}`, valueInputOption: 'USER_ENTERED',
+      requestBody: { values: [['품목','제품규격','알루미늄규격','유리섬유규격','필름규격'], ...RECIPE_SEED] } });
+  }
+}
+app.get('/api/recipes', requireAuth, async (req, res) => {
+  try {
+    await ensureRecipeTab(req.session);
+    const v = await readRange(req.session, `${RECIPE_TAB}!A2:E500`);
+    const rows = v.map((r, i) => ({ 품목: r[0] || '', 제품규격: r[1] || '', 알루미늄규격: r[2] || '', 유리섬유규격: r[3] || '', 필름규격: r[4] || '', _sheetRow: i + 2 })).filter(r => r['품목']);
+    res.json({ ok: true, rows });
+  } catch (e) { res.status(502).json({ ok: false, error: '레시피를 읽지 못했습니다: ' + e.message }); }
+});
+
+// ---- 공통 헬퍼 (작업지시·라지성적서·입출고구분) ----
+const numVal = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+function todayKST() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()); }
+async function sheetIdOf(sess, tab) {
+  const meta = await sheetsClient(sess).spreadsheets.get({ spreadsheetId: SHEET_ID });
+  const sh = meta.data.sheets.find(x => x.properties.title === tab);
+  return sh ? sh.properties.sheetId : null;
+}
+async function ensureTab(sess, tab, headers) {
+  const sheets = sheetsClient(sess);
+  let id = await sheetIdOf(sess, tab);
+  if (id == null) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: tab } } }] } });
+    if (headers) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A1:${col(headers.length)}1`, valueInputOption: 'USER_ENTERED', requestBody: { values: [headers] } });
+    id = await sheetIdOf(sess, tab);
+  }
+  return id;
+}
+async function insertRowAt(sess, tab, row) {
+  const sheets = sheetsClient(sess);
+  const sheetId = await sheetIdOf(sess, tab);
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests: [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row }, inheritFromBefore: false } }] } });
+}
+async function writeRow(sess, tab, row, values) {
+  await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A${row}:${col(values.length)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+}
+async function writeCell(sess, tab, colIdx, row, value) {
+  await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!${col(colIdx)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[value]] } });
+}
+
+// ---- 입고·출고구분 연동 ----
+// 입고구분/출고구분 탭: A열 구분 목록, B열부터 품목(그룹)별 규격 열(헤더=품목명).
+// 탭이 없거나 비어 있으면 기존 기본값으로 폴백한다. 시트에서 수정하면 ERP에 그대로 반영된다.
+const CATEGORY_FALLBACK = {
+  in: { categories: ['알루미늄', '유리섬유', '필름', '알루미늄2', '필름2', '기타', '기타2'], specs: {} },
+  out: { categories: ['612#ALGCPE','612#ALGC','611#ALGC','ALPE','118#1220','118#1020','612#ALGC(무광)','ALPE+장섬유','612-10(H/T)','618-10','430#SRC','양면테이프','기타','140#PVC/ORG','309#ALGC','알루미늄','AAF(HT)Tape','612-10(A/C)수성','612#A/F Tape','126#','DKGF001DGLASS(벽산)','Glass tape','132#H','유리섬유','612#ALGCPE(무광)','SAMPLE','612#A/Ftape(난연)','75*50','ALGCAL','T132','612#A/FTape(난연)','612#ALGC(SJ작업용)','필름','DKH-527','ALGCAL+양면테이프','세라믹포(ceramic texttile)','부직포+양면테이프'], specs: {} },
+};
+function parseCategoryTab(values) {
+  if (!values || !values.length) return null;
+  const categories = values.slice(1).map(r => String(r[0] || '').trim()).filter(Boolean);
+  const specs = {};
+  (values[0] || []).slice(1).forEach((h, j) => {
+    const name = String(h || '').trim(); if (!name) return;
+    specs[name] = values.slice(1).map(r => String(r[j + 1] || '').trim()).filter(Boolean);
+  });
+  if (!categories.length && !Object.keys(specs).length) return null;
+  // 규격 열 헤더(그룹명)도 품목 선택지에 포함한다 (예: 테이프, 유리섬유 그룹)
+  const merged = [...categories];
+  Object.keys(specs).forEach(k => { if (!merged.includes(k)) merged.push(k); });
+  return { categories: merged, specs };
+}
+app.get('/api/categories', requireAuth, async (req, res) => {
+  const out = {};
+  for (const [key, tab] of [['in', '입고구분'], ['out', '출고구분']]) {
+    try {
+      const v = await readRange(req.session, `${tab}!A1:AZ200`);
+      out[key] = parseCategoryTab(v) || CATEGORY_FALLBACK[key];
+      out[key].source = parseCategoryTab(v) ? 'sheet' : 'fallback';
+    } catch { out[key] = { ...CATEGORY_FALLBACK[key], source: 'fallback' }; }
+  }
+  res.json({ ok: true, ...out });
+});
+
+// ---- 작업지시 ----
+// 저장: '작업지시' 탭 기존 구조(A 거래처명 B 날짜 C 품명 D 규격 E 수량 F 납기일 G 출고일 H 비고, 3행 헤더, 4행부터 데이터)를
+// 그대로 쓰고 I 번호 J 생산수량 K 상태를 뒤에 붙인다. 기존 헤더는 건드리지 않는다.
+const WO_TAB = '작업지시';
+const WO_FIRST_ROW = 4;
+async function ensureWoTab(sess) {
+  await ensureTab(sess, WO_TAB, null);
+  const head = (await readRange(sess, `${WO_TAB}!A3:K3`))[0] || [];
+  const sheets = sheetsClient(sess);
+  if (!head[0]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!A3:H3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['거래처명','날짜','품명','규격','수량','납기일','출고일','비고']] } });
+  if (!head[8] || !head[9] || !head[10]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!I3:K3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['번호','생산수량','상태']] } });
+}
+function woStatus(o) {
+  if (o['상태']) return o['상태'];
+  if (o['출고일']) return '출고완료';
+  if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
+  if (numVal(o['생산수량']) > 0) return '작업중';
+  return '대기';
+}
+async function readWorkOrders(sess) {
+  await ensureWoTab(sess);
+  const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:K1000`);
+  return v.map((r, i) => {
+    const o = { 거래처: r[0] || '', 등록일: r[1] || '', 제품: r[2] || '', 규격: r[3] || '', 계획수량: r[4] || '', 납품일자: r[5] || '', 출고일: r[6] || '', 비고: r[7] || '', 번호: r[8] || '', 생산수량: r[9] || '', 상태: r[10] || '', _sheetRow: i + WO_FIRST_ROW };
+    o['상태'] = woStatus(o);
+    return o;
+  }).filter(o => o['번호'] || o['거래처']);
+}
+async function findWorkOrder(sess, number) {
+  if (!number) return null;
+  const rows = await readWorkOrders(sess);
+  return rows.find(o => o['번호'] === number) || null;
+}
+// 생산수량 증감 + 상태 자동 전환 (계획 채우면 작업완료, 줄면 작업중으로 복귀. 출고완료·보류는 유지)
+async function adjustWorkOrderQty(sess, number, delta) {
+  if (!number || !delta) return null;
+  const o = await findWorkOrder(sess, number);
+  if (!o) return null;
+  const qty = Math.max(0, numVal(o['생산수량']) + delta);
+  await writeCell(sess, WO_TAB, 10, o._sheetRow, qty);
+  let status = o['상태'];
+  if (status !== '출고완료' && status !== '보류') {
+    status = (numVal(o['계획수량']) > 0 && qty >= numVal(o['계획수량'])) ? '작업완료' : (qty > 0 ? '작업중' : '대기');
+    await writeCell(sess, WO_TAB, 11, o._sheetRow, status);
+  }
+  return { ...o, 생산수량: qty, 상태: status };
+}
+async function completeWorkOrderShipment(sess, number, date) {
+  if (!number) return null;
+  const o = await findWorkOrder(sess, number);
+  if (!o) return null;
+  await writeCell(sess, WO_TAB, 7, o._sheetRow, date || todayKST());
+  await writeCell(sess, WO_TAB, 11, o._sheetRow, '출고완료');
+  return o;
+}
+app.get('/api/workorders', requireAuth, async (req, res) => {
+  try { res.json({ ok: true, rows: await readWorkOrders(req.session) }); }
+  catch (e) { res.status(502).json({ ok: false, error: '작업지시를 읽지 못했습니다: ' + e.message }); }
+});
+app.post('/api/workorders', requireAuth, async (req, res) => {
+  const b = req.body;
+  if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
+  try {
+    const rows = await readWorkOrders(req.session);
+    const ymd = todayKST().replace(/-/g, '').slice(2);
+    const prefix = `WO-${ymd}-`;
+    const seq = rows.filter(o => String(o['번호']).startsWith(prefix)).reduce((mx, o) => Math.max(mx, Number(String(o['번호']).slice(prefix.length)) || 0), 0) + 1;
+    const number = prefix + String(seq).padStart(2, '0');
+    const status = ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기';
+    await insertRowAt(req.session, WO_TAB, WO_FIRST_ROW);
+    await writeRow(req.session, WO_TAB, WO_FIRST_ROW, [b['거래처'], todayKST(), b['제품'], b['규격'], b['계획수량'] || '', b['납품일자'] || '', '', b['비고'] || '', number, 0, status]);
+    res.json({ ok: true, 번호: number });
+  } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 저장하지 못했습니다: ' + e.message }); }
+});
+app.put('/api/workorders/:row', requireAuth, async (req, res) => {
+  const b = req.body, row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < WO_FIRST_ROW) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
+  if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
+  try {
+    const cur = (await readRange(req.session, `${WO_TAB}!A${row}:K${row}`))[0] || [];
+    await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, b['상태'] || cur[10] || '대기']);
+    res.json({ ok: true, row });
+  } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 수정하지 못했습니다: ' + e.message }); }
+});
+app.delete('/api/workorders/:row', requireAuth, async (req, res) => {
+  const row = Number(req.params.row);
+  if (!Number.isInteger(row) || row < WO_FIRST_ROW) return res.status(400).json({ ok: false, error: '삭제할 행이 올바르지 않습니다.' });
+  try { await deleteSheetRow(req.session, WO_TAB, row); res.json({ ok: true }); }
+  catch (e) { res.status(502).json({ ok: false, error: '작업지시를 삭제하지 못했습니다: ' + e.message }); }
+});
+
+// ---- 라지성적서 ----
+// 저장: ERP 전용 '성적서' 탭 (없으면 자동 생성). 한 건씩 기록하고 다시 열어 인쇄할 수 있다.
+const RAJI_TAB = '성적서';
+const RAJI_HEADERS = ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'];
+async function readRajiRecords(sess) {
+  await ensureTab(sess, RAJI_TAB, RAJI_HEADERS);
+  const v = await readRange(sess, `${RAJI_TAB}!A2:L1000`);
+  const parse = s => { try { return JSON.parse(s || 'null'); } catch { return null; } };
+  return v.map((r, i) => ({
+    id: r[0] || '', 출고일: r[1] || '', 규격: r[2] || '', 작업지시번호: r[3] || '', 상태: r[4] || '', 생산량: r[5] || '',
+    lotRanges: parse(r[6]) || [], defects: parse(r[7]) || [], measures: parse(r[8]) || {},
+    체크리스트작성: r[9] === 'Y', 성적서작성: r[10] === 'Y', 수정일: r[11] || '', _sheetRow: i + 2,
+  })).filter(r => r.id);
+}
+app.get('/api/raji', requireAuth, async (req, res) => {
+  try {
+    const records = await readRajiRecords(req.session);
+    const today = todayKST();
+    // 오늘 생산 중: 라지 2차(ALGCPE, 1차 제외)만
+    const todayRows = [];
+    for (const m of Object.values(MACHINES)) {
+      try {
+        const v = await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.woCol)}${m.firstRow + 200}`);
+        const headers = prodHeaders(m);
+        v.forEach((r, i) => {
+          const o = {}; headers.forEach((h, j) => o[h] = r[j] || '');
+          o['작업지시번호'] = r[m.woCol - 1] || '';
+          if (String(o['날짜']).slice(0, 10) === today && o['거래처'] === '라지' && /ALGCPE/.test(o['품목']) && !/1차/.test(o['품목']))
+            todayRows.push({ 설비: m.tab, 날짜: o['날짜'], 거래처: o['거래처'], 품목: o['품목'], 규격: o['규격'], 생산량: o['생산량'], 작업지시번호: o['작업지시번호'], _sheetRow: m.firstRow + i });
+        });
+      } catch { /* 호기 탭 읽기 실패는 건너뜀 */ }
+    }
+    // 최근 출고 건 후보: 라지 출고 내역
+    let shipments = [];
+    try {
+      const v = await readRange(req.session, '출고!A3:H2000');
+      shipments = v.map((r, i) => ({ 날짜: r[0] || '', 거래처: r[1] || '', 품목: r[2] || '', 규격: r[3] || '', 수량: r[4] || '', 비고: r[5] || '', 작업지시번호: r[7] || '', _sheetRow: i + 3 }))
+        .filter(r => r['거래처'] === '라지' && r['날짜']);
+    } catch { /* 출고 탭 없음 */ }
+    let orders = [];
+    try { orders = (await readWorkOrders(req.session)).filter(o => o['거래처'] === '라지'); } catch { /* 작업지시 없음 */ }
+    res.json({ ok: true, today: todayRows, records, shipments, orders });
+  } catch (e) { res.status(502).json({ ok: false, error: '라지성적서를 읽지 못했습니다: ' + e.message }); }
+});
+app.post('/api/raji', requireAuth, async (req, res) => {
+  const b = req.body;
+  if (!b['규격']) return res.status(400).json({ ok: false, error: '규격은 필수입니다.' });
+  try {
+    const records = await readRajiRecords(req.session);
+    const id = b.id || `RJ-${todayKST().replace(/-/g, '')}-${String(records.length + 1).padStart(2, '0')}`;
+    const lotRanges = Array.isArray(b.lotRanges) ? b.lotRanges.filter(Boolean) : [];
+    const defects = Array.isArray(b.defects) ? b.defects.filter(d => d && (d.lot || d.내용)) : [];
+    const measures = b.measures || {};
+    const hasMeasure = ['al', 'gc', 'weight'].some(k => (measures[k] || []).some(v => String(v ?? '').trim() !== ''));
+    const values = [id, b['출고일'] || todayKST(), b['규격'], b['작업지시번호'] || '', b['상태'] || '생산완료', b['생산량'] || '',
+      JSON.stringify(lotRanges), JSON.stringify(defects), JSON.stringify(measures),
+      lotRanges.length ? 'Y' : '', hasMeasure ? 'Y' : '', todayKST()];
+    const found = records.find(r => r.id === id);
+    if (found) await writeRow(req.session, RAJI_TAB, found._sheetRow, values);
+    else { await insertRowAt(req.session, RAJI_TAB, 2); await writeRow(req.session, RAJI_TAB, 2, values); }
+    res.json({ ok: true, id });
+  } catch (e) { res.status(502).json({ ok: false, error: '성적서를 저장하지 못했습니다: ' + e.message }); }
+});
+
 app.get('/api/health', (req, res) => res.json({ ok: true, configured: configured(), sheetId: SHEET_ID, allowedDomain: ALLOWED_DOMAIN }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 if (require.main === module) app.listen(PORT, () => console.log(`SJ테크 ERP listening on ${PORT} (configured=${configured()}, domain=${ALLOWED_DOMAIN})`));
