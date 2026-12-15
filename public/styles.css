@@ -184,3 +184,20 @@ body.dark .defect-head{background:#252b33}
 .checklist-paper .paper-table th{background:#eef2f7}
 .checklist-paper .paper-table td{height:30px}
 @media(max-width:560px){.raji-two{grid-template-columns:1fr}.checklist-paper{padding:16px}}
+
+/* 커스텀 드롭다운 (선택 또는 입력) */
+.combo{position:relative}
+.combo-input{padding-right:48px}
+.combo-arrow{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:36px;min-height:36px;border:0;background:transparent;padding:0;font-size:18px;line-height:1;color:var(--muted);border-radius:8px}
+.combo-arrow:hover{background:#eef2f7;color:var(--ink)}
+.combo-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;max-height:248px;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.18);padding:4px}
+.combo-list[hidden]{display:none}
+.combo.up .combo-list{top:auto;bottom:calc(100% + 4px)}
+.combo-option{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;min-height:40px;border-radius:8px;color:var(--ink)}
+.combo-option:hover,.combo-option.active{background:#e7f5ff}
+.combo-option.selected{font-weight:700;color:var(--blue)}
+.combo-empty{padding:10px 12px;color:var(--muted);font-size:14px}
+body.dark .combo-list{background:#252d3a;border-color:var(--border)}
+body.dark .combo-option{color:var(--text)}
+body.dark .combo-option:hover,body.dark .combo-option.active{background:#173a5e}
+body.dark .combo-arrow:hover{background:#333d4d;color:var(--text)}

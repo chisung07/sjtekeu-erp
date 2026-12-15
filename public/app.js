@@ -18,7 +18,111 @@ function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&l
 function today(){ return new Date().toISOString().slice(0,10); }
 if(localStorage.getItem('dark')==='1') document.body.classList.add('dark');
 window.toggleDark=()=>{ const on=document.body.classList.toggle('dark'); localStorage.setItem('dark',on?'1':'0'); render(); };
-function dl(name, arr, label, val=''){ return `<label>${label}</label><input list="dl-${name}" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력"><datalist id="dl-${name}">${arr.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`; }
+// 목록 선택 칸: datalist는 값이 이미 들어 있으면 화살표를 눌러도 목록이 안 떠서,
+// 클릭/화살표 시 전체 목록이 뜨는 커스텀 드롭다운을 쓴다. 직접 입력도 된다.
+function comboOptions(arr, val){
+  return (arr||[]).map(v=>`<button type="button" class="combo-option${String(v)===String(val??'')?' selected':''}" data-value="${esc(v)}" role="option" aria-selected="${String(v)===String(val??'')}">${esc(v)}</button>`).join('')
+    + '<div class="combo-empty" hidden>목록에 없습니다. 직접 입력하세요.</div>';
+}
+function dl(name, arr, label, val=''){
+  return `<label>${label}</label><div class="combo"><input class="combo-input" name="${name}" value="${esc(val)}" placeholder="선택 또는 입력" autocomplete="off" role="combobox" aria-expanded="false" aria-haspopup="listbox"><button type="button" class="combo-arrow" tabindex="-1" aria-label="${esc(label)} 목록 열기">▾</button><div class="combo-list" role="listbox" hidden>${comboOptions(arr,val)}</div></div>`;
+}
+function setComboOptions(input, arr){
+  const combo=input&&input.closest('.combo'); if(!combo) return;
+  combo.querySelector('.combo-list').innerHTML=comboOptions(arr,input.value);
+}
+function closeCombos(except){
+  document.querySelectorAll('.combo').forEach(c=>{
+    if(c===except) return;
+    const list=c.querySelector('.combo-list'); if(list) list.hidden=true;
+    c.classList.remove('up');
+    const input=c.querySelector('.combo-input'); if(input) input.setAttribute('aria-expanded','false');
+  });
+}
+function openCombo(combo){
+  const input=combo.querySelector('.combo-input'), list=combo.querySelector('.combo-list');
+  if(!input||!list) return;
+  closeCombos(combo);
+  // 열 때는 입력된 값이 있어도 전체 목록을 보여준다.
+  list.querySelectorAll('.combo-option').forEach(o=>{
+    o.hidden=false;
+    const sel=o.dataset.value===input.value;
+    o.classList.toggle('selected',sel);
+    o.setAttribute('aria-selected',String(sel));
+    o.classList.remove('active');
+  });
+  const empty=list.querySelector('.combo-empty');
+  if(empty) empty.hidden=list.querySelectorAll('.combo-option').length>0;
+  list.hidden=false;
+  input.setAttribute('aria-expanded','true');
+  // 팝업 아래쪽 칸이면 목록을 위로 띄운다.
+  combo.classList.remove('up');
+  const box=combo.closest('.modal .box');
+  const bound=box?box.getBoundingClientRect():{top:0,bottom:window.innerHeight};
+  const rect=combo.getBoundingClientRect();
+  const need=Math.min(248,list.scrollHeight)+8;
+  if(bound.bottom-rect.bottom<need && rect.top-bound.top>bound.bottom-rect.bottom) combo.classList.add('up');
+  const sel=list.querySelector('.combo-option.selected');
+  if(sel) sel.scrollIntoView({block:'nearest'});
+}
+function chooseComboOption(option){
+  const combo=option.closest('.combo'), input=combo.querySelector('.combo-input');
+  input.value=option.dataset.value;
+  closeCombos();
+  input.focus();
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+}
+document.addEventListener('click',e=>{
+  const option=e.target.closest('.combo-option');
+  if(option){ chooseComboOption(option); return; }
+  const arrow=e.target.closest('.combo-arrow');
+  if(arrow){
+    const combo=arrow.closest('.combo'), list=combo.querySelector('.combo-list');
+    if(list.hidden){ openCombo(combo); combo.querySelector('.combo-input').focus(); }
+    else closeCombos();
+    return;
+  }
+  const input=e.target.closest('.combo-input');
+  if(input){ openCombo(input.closest('.combo')); return; }
+  if(!e.target.closest('.combo')) closeCombos();
+});
+document.addEventListener('input',e=>{
+  const input=e.target.closest&&e.target.closest('.combo-input'); if(!input) return;
+  const combo=input.closest('.combo'), list=combo.querySelector('.combo-list');
+  if(list.hidden) return; // 선택으로 값이 채워진 경우 등, 닫힌 목록은 다시 열지 않음
+  const q=input.value.trim().toLowerCase();
+  let shown=0;
+  list.querySelectorAll('.combo-option').forEach(o=>{
+    const hit=!q||o.dataset.value.toLowerCase().includes(q);
+    o.hidden=!hit; o.classList.remove('active');
+    if(hit) shown++;
+  });
+  const empty=list.querySelector('.combo-empty');
+  if(empty) empty.hidden=shown>0;
+});
+document.addEventListener('keydown',e=>{
+  const input=e.target.closest&&e.target.closest('.combo-input'); if(!input) return;
+  const combo=input.closest('.combo'), list=combo.querySelector('.combo-list');
+  if(e.key==='Escape'){ closeCombos(); return; }
+  if(e.key==='Tab'){ closeCombos(); return; }
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();
+    if(list.hidden){ openCombo(combo); return; }
+    const opts=[...list.querySelectorAll('.combo-option:not([hidden])')];
+    if(!opts.length) return;
+    let i=opts.findIndex(o=>o.classList.contains('active'));
+    i=e.key==='ArrowDown'?(i+1)%opts.length:(i-1+opts.length)%opts.length;
+    opts.forEach(o=>o.classList.remove('active'));
+    opts[i].classList.add('active');
+    opts[i].scrollIntoView({block:'nearest'});
+    return;
+  }
+  if(e.key==='Enter'&&!list.hidden){
+    const active=list.querySelector('.combo-option.active');
+    if(active){ e.preventDefault(); chooseComboOption(active); }
+  }
+});
 let curRows={}, curList={rows:[], rowHtml:null};
 function searchBox(ph){ return `<span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
 window.onSearch=q=>{
@@ -299,8 +403,7 @@ window.openMoveForm=(t,row,copy)=>{
   const itemInput=form.querySelector('[name="품목"]');
   itemInput.addEventListener('change',()=>{
     const specs=(cat.specs&&cat.specs[itemInput.value.trim()])||[];
-    const dlEl=document.getElementById('dl-규격');
-    if(dlEl) dlEl.innerHTML=specs.map(v=>`<option value="${esc(v)}">`).join('');
+    setComboOptions(form.querySelector('[name="규격"]'), specs);
   });
   const woSel=form.querySelector('#wo-select');
   if(woSel) woSel.addEventListener('change',()=>{
