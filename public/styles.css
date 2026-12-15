@@ -98,3 +98,55 @@ body.dark button.primary{background:var(--blue);color:#fff}
 body.dark .today-row{background:#173a5e}body.dark .neg-row{background:#3d2226}
 body.dark .chip{background:#252d3a;color:var(--text)}body.dark .modal .box{background:var(--card);color:var(--text)}
 body.dark .pill.active{background:#e9ecef;color:#14181f}
+
+/* 작업지시·라지성적서 */
+.side-section{color:#98a2b3;font-size:12px;margin:14px 4px 4px}
+.side-badge{background:#f59f00;color:#1c2128;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;margin-left:auto}
+.wo-link{background:none;border:0;padding:0;min-height:0;color:var(--blue);font-weight:700;text-decoration:none}
+.wo-row{cursor:pointer}.wo-row:hover{background:#e7f5ff}
+body.dark .wo-row:hover{background:#173a5e}
+.machine-pick{display:flex;gap:8px;margin:16px 0}.machine-pick button{flex:1}
+.wo-detail{width:100%;min-width:0}.wo-detail th{width:110px}
+.st-done{background:#e6fcf5;color:#087f5b;border-color:#96f2d7}
+.st-shipped{background:#e7f5ff;color:#1864ab;border-color:#a5d8ff}
+.st-ing{background:#fff4e6;color:#d9480f;border-color:#ffd8a8}
+.st-hold{background:#fff1f1;color:var(--red);border-color:#ffc9c9}
+.stock-line{font-size:13px;color:var(--muted);min-height:18px;margin-top:2px}
+.stock-low{color:var(--red);font-weight:700}
+.raji-panel{padding:14px 16px}
+.raji-sec{font-weight:700;margin:8px 0 6px}
+.raji-sec-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.raji-sec-row input[type=month]{width:auto}
+.raji-row{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:8px 4px;background:transparent;flex-wrap:wrap}
+.raji-row:hover{background:#e7f5ff}
+body.dark .raji-row:hover{background:#173a5e}
+.raji-list{max-height:150px;overflow:auto}
+.raji-grid{display:grid;grid-template-columns:420px 1fr;gap:16px;align-items:start}
+@media(max-width:1000px){.raji-grid{grid-template-columns:1fr}}
+.defect-row{display:flex;gap:6px;margin-bottom:6px}.defect-row input{min-width:0}
+.measure-row{display:flex;gap:6px}.measure-row input{min-width:0;text-align:center}
+.paper{background:#fff;color:#1c2128;border:1px solid var(--border);border-radius:8px;padding:22px;overflow:auto}
+.paper-title{text-align:center;margin:4px 0 10px;font-size:20px}
+.paper-date{text-align:right;margin-bottom:8px}
+.paper-table{width:100%;min-width:0;border-collapse:collapse}
+.paper-table th,.paper-table td{border:1px solid #868e96;padding:6px 8px;text-align:center;white-space:normal}
+.paper-table th{background:#e7f0fa}
+.paper-foot{display:flex;justify-content:space-between;margin-top:14px}
+.gapji-scroll{overflow:auto}
+.gapji-table{border-collapse:collapse;width:100%;min-width:900px;font-size:12px}
+.gapji-table td,.gapji-table th{border:1px solid #495057;padding:4px 5px;text-align:center;white-space:normal;line-height:1.3}
+.gapji-table .yl{background:#ffffcc;font-weight:600}
+.gapji-table .red{color:#e03131;font-weight:700}
+.gapji-title{font-size:20px;font-weight:800;letter-spacing:.2em;padding:10px}
+.gapji-note{text-align:left;font-size:11px}
+.gapji-uf{color:#1971c2;font-weight:700}
+.sign-cell{height:44px;padding:2px}
+.sign-cell img{max-height:40px;max-width:90px;object-fit:contain;display:block;margin:0 auto}
+@media print{
+  body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
+  body.printing .main{padding:0}
+  body.printing .raji-grid{grid-template-columns:1fr}
+  body.printing .raji-grid>.card{display:none}
+  body.printing .paper{border:0;border-radius:0;padding:0}
+  @page{size:A4 landscape;margin:10mm}
+}
