@@ -41,18 +41,18 @@ async function ensureSchema() {
   if (!DATABASE_URL) return false;
   if (!schemaPromise) {
     schemaPromise = (async () => {
-      for (const t of RECORD_TABLES) {
-        await q(`CREATE TABLE IF NOT EXISTS ${t} (
+      // 콜드 스타트 때 테이블 확인 쿼리를 한 번에 보내 첫 화면 지연을 줄인다.
+      const ddl = RECORD_TABLES.map(t => `CREATE TABLE IF NOT EXISTS ${t} (
           id TEXT PRIMARY KEY, dataset TEXT NOT NULL, machine TEXT, record_type TEXT,
           sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb,
           version INTEGER NOT NULL DEFAULT 1, deleted_at TIMESTAMPTZ,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
-        await q(`CREATE INDEX IF NOT EXISTS ${t}_dataset_row_idx ON ${t} (dataset, sheet_row)`);
-      }
-      await q(`CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
-      await q(`CREATE TABLE IF NOT EXISTS sync_snapshots (dataset TEXT NOT NULL, record_id TEXT NOT NULL, sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (dataset, record_id))`);
-      await q(`CREATE TABLE IF NOT EXISTS sync_conflicts (id BIGSERIAL PRIMARY KEY, dataset TEXT NOT NULL, record_id TEXT NOT NULL, db_data JSONB, sheet_data JSONB, snapshot_data JSONB, status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), resolved_at TIMESTAMPTZ)`);
-      await q(`CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, last_login_at TIMESTAMPTZ)`);
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE INDEX IF NOT EXISTS ${t}_dataset_row_idx ON ${t} (dataset, sheet_row);`).join('\n')
+        + `CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+        CREATE TABLE IF NOT EXISTS sync_snapshots (dataset TEXT NOT NULL, record_id TEXT NOT NULL, sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (dataset, record_id));
+        CREATE TABLE IF NOT EXISTS sync_conflicts (id BIGSERIAL PRIMARY KEY, dataset TEXT NOT NULL, record_id TEXT NOT NULL, db_data JSONB, sheet_data JSONB, snapshot_data JSONB, status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), resolved_at TIMESTAMPTZ);
+        CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, last_login_at TIMESTAMPTZ);`;
+      await q(ddl);
       return true;
     })().catch(e => { schemaPromise = null; throw e; });
   }
@@ -70,7 +70,7 @@ async function setState(key, value) {
 let readyCache = { t: 0, v: false };
 async function dbReady(force = false) {
   if (!DATABASE_URL) return false;
-  if (!force && Date.now() - readyCache.t < 30000) return readyCache.v;
+  if (!force && Date.now() - readyCache.t < 300000) return readyCache.v;
   try {
     await ensureSchema();
     const s = await getState('migration');
@@ -337,7 +337,7 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/workdata' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
-      return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine)).map(pub) });
+      return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub) });
     }
     if (p === '/api/workdata' && method === 'POST') {
       if (!MACHINES[b.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
@@ -357,7 +357,7 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/movements' && method === 'GET') {
       const ds = req.query.type === 'out' ? 'moveOut' : 'moveIn';
-      const rows = (await listRecords(ds)).map(pub).filter(r => r['날짜'])
+      const rows = (await listRecords(ds, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub).filter(r => r['날짜'])
         .sort((a, c) => String(c['날짜']).localeCompare(String(a['날짜'])) || c._sheetRow - a._sheetRow);
       return send(200, { ok: true, type: req.query.type || 'in', rows });
     }
