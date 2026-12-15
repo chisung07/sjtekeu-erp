@@ -644,15 +644,17 @@ app.get('/api/categories', requireAuth, async (req, res) => {
 
 // ---- 작업지시 ----
 // 저장: '작업지시' 탭 기존 구조(A 거래처명 B 날짜 C 품명 D 규격 E 수량 F 납기일 G 출고일 H 비고, 3행 헤더, 4행부터 데이터)를
-// 그대로 쓰고 I 번호 J 생산수량 K 상태를 뒤에 붙인다. 기존 헤더는 건드리지 않는다.
+// 그대로 쓰고 I 번호 J 생산수량 K 상태 L 세분화규격을 뒤에 붙인다. 기존 헤더는 건드리지 않는다.
+// 세분화규격은 작업 참고사항이라 생산 입력 자동 채움(규격)에는 쓰지 않고 표시만 한다.
 const WO_TAB = '작업지시';
 const WO_FIRST_ROW = 4;
 async function ensureWoTab(sess) {
   await ensureTab(sess, WO_TAB, null);
-  const head = (await readRange(sess, `${WO_TAB}!A3:K3`))[0] || [];
+  const head = (await readRange(sess, `${WO_TAB}!A3:L3`))[0] || [];
   const sheets = sheetsClient(sess);
   if (!head[0]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!A3:H3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['거래처명','날짜','품명','규격','수량','납기일','출고일','비고']] } });
   if (!head[8] || !head[9] || !head[10]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!I3:K3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['번호','생산수량','상태']] } });
+  if (!head[11]) await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${WO_TAB}!L3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['세분화규격']] } });
 }
 function woStatus(o) {
   if (o['상태']) return o['상태'];
@@ -663,9 +665,9 @@ function woStatus(o) {
 }
 async function readWorkOrders(sess) {
   await ensureWoTab(sess);
-  const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:K1000`);
+  const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:L1000`);
   return v.map((r, i) => {
-    const o = { 거래처: r[0] || '', 등록일: r[1] || '', 제품: r[2] || '', 규격: r[3] || '', 계획수량: r[4] || '', 납품일자: r[5] || '', 출고일: r[6] || '', 비고: r[7] || '', 번호: r[8] || '', 생산수량: r[9] || '', 상태: r[10] || '', _sheetRow: i + WO_FIRST_ROW };
+    const o = { 거래처: r[0] || '', 등록일: r[1] || '', 제품: r[2] || '', 규격: r[3] || '', 계획수량: r[4] || '', 납품일자: r[5] || '', 출고일: r[6] || '', 비고: r[7] || '', 번호: r[8] || '', 생산수량: r[9] || '', 상태: r[10] || '', 세분화규격: r[11] || '', _sheetRow: i + WO_FIRST_ROW };
     o['상태'] = woStatus(o);
     return o;
   }).filter(o => o['번호'] || o['거래처']);
@@ -712,7 +714,7 @@ app.post('/api/workorders', requireAuth, async (req, res) => {
     const number = prefix + String(seq).padStart(2, '0');
     const status = ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기';
     await insertRowAt(req.session, WO_TAB, WO_FIRST_ROW);
-    await writeRow(req.session, WO_TAB, WO_FIRST_ROW, [b['거래처'], todayKST(), b['제품'], b['규격'], b['계획수량'] || '', b['납품일자'] || '', '', b['비고'] || '', number, 0, status]);
+    await writeRow(req.session, WO_TAB, WO_FIRST_ROW, [b['거래처'], todayKST(), b['제품'], b['규격'], b['계획수량'] || '', b['납품일자'] || '', '', b['비고'] || '', number, 0, status, b['세분화규격'] || '']);
     res.json({ ok: true, 번호: number });
   } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 저장하지 못했습니다: ' + e.message }); }
 });
@@ -721,8 +723,8 @@ app.put('/api/workorders/:row', requireAuth, async (req, res) => {
   if (!Number.isInteger(row) || row < WO_FIRST_ROW) return res.status(400).json({ ok: false, error: '수정할 행이 올바르지 않습니다.' });
   if (!b['거래처'] || !b['제품'] || !b['규격']) return res.status(400).json({ ok: false, error: '거래처·제품·규격은 필수입니다.' });
   try {
-    const cur = (await readRange(req.session, `${WO_TAB}!A${row}:K${row}`))[0] || [];
-    await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, cur[10] || '대기']);
+    const cur = (await readRange(req.session, `${WO_TAB}!A${row}:L${row}`))[0] || [];
+    await writeRow(req.session, WO_TAB, row, [b['거래처'], cur[1] || todayKST(), b['제품'], b['규격'], b['계획수량'] ?? cur[4] ?? '', b['납품일자'] ?? cur[5] ?? '', cur[6] || '', b['비고'] ?? cur[7] ?? '', cur[8] || '', cur[9] || 0, cur[10] || '대기', b['세분화규격'] ?? cur[11] ?? '']);
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '작업지시를 수정하지 못했습니다: ' + e.message }); }
 });
