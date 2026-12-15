@@ -557,6 +557,7 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
     else { shiftRows(v.rows,firstRow,1); v.rows.unshift({...b,생산량:'',비고:'',_sheetRow:firstRow}); } });
   for(const key of [...apiCache.keys()]) if(key.startsWith(cacheKey+'&limit')) apiCache.delete(key); // 현황판용 캐시만 새로 읽음
+  if(b['작업지시번호']){ const o=workOrders.find(x=>x['번호']===b['작업지시번호']); if(o){ o['작업호기']=[...new Set([...(o['작업호기']||[]),m+'호기'])].sort(); if(!['작업완료','출고완료','보류'].includes(o['상태'])) o['상태']='작업중'; syncWoCache(); } }
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   closeModal(); render();
   optimisticSave(()=>row?api(`/api/production/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
@@ -567,7 +568,7 @@ window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   optimisticSave(()=>api(`/api/production/${m}/${row}/qty`,{method:'PATCH',body:JSON.stringify({qty:v}),keepCache:true}),
     r=>{ if(r.workOrder){ const o=workOrders.find(x=>x['번호']===r.workOrder['번호']);
-      if(o){ o['생산수량']=r.workOrder['생산수량']; o['상태']=r.workOrder['상태']; syncWoCache(); } } },
+      if(o){ o['생산수량']=r.workOrder['생산수량']; o['상태']=r.workOrder['상태']; o['작업호기']=[...new Set([...(o['작업호기']||[]),...(r.workOrder['작업호기']||[]),m+'호기'])].sort(); syncWoCache(); } } },
     ['/api/production','/api/workorders']); };
 window.saveNote=(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value;
   const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`;
@@ -662,12 +663,13 @@ let workOrders=[], categories={in:{categories:[],specs:{}},out:{categories:[],sp
 const numFmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return Number.isFinite(n)?n.toLocaleString('ko-KR'):'0'; };
 async function loadWorkOrders(){ try{ workOrders=(await api('/api/workorders')).rows||[]; }catch(e){ workOrders=[]; } return workOrders; }
 function syncWoCache(){ apiCache.set('/api/workorders',{t:Date.now(),v:{ok:true,rows:workOrders}}); }
-function woBadge(s){ const cls={'작업완료':'st-done','출고완료':'st-shipped','작업중':'st-ing','보류':'st-hold'}[s]||''; return `<span class="badge ${cls}">${esc(s||'대기')}</span>`; }
+function woStatusLabel(o){ const s=(o&&typeof o==='object')?(o['상태']||'대기'):o; const machines=(o&&typeof o==='object'&&Array.isArray(o['작업호기']))?o['작업호기']:[]; return s==='작업중'&&machines.length?machines.join('·')+' 작업중':(s||'대기'); }
+function woBadge(o){ const s=(o&&typeof o==='object')?(o['상태']||'대기'):o; const cls={'작업완료':'st-done','출고완료':'st-shipped','작업중':'st-ing','보류':'st-hold'}[s]||''; return `<span class="badge ${cls}">${esc(woStatusLabel(o))}</span>`; }
 async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o['상태'])}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
@@ -679,7 +681,7 @@ async function workOrderPage(){
 window.openWoForm=row=>{
   const o=row?workOrders.find(x=>x._sheetRow===row)||{}:{};
   openModal(`<h3>작업지시 ${row?'수정':'입력'}</h3><form onsubmit="return submitWo(event,${row||'null'})">
-  ${row?`<p style="color:#667085">${esc(o['번호']||'')} · 생산 수량 ${numFmt(o['생산수량'])}M · ${esc(o['상태']||'대기')}</p>`:''}
+  ${row?`<p style="color:#667085">${esc(o['번호']||'')} · 생산 수량 ${numFmt(o['생산수량'])}M · ${esc(woStatusLabel(o))}</p>`:''}
   ${dl('거래처',lists['거래처']||[],'거래처',o['거래처']||'')}${dl('제품',lists['품목']||[],'제품',o['제품']||'')}${dl('규격',lists['제품규격']||[],'규격',o['규격']||'')}
   <label>세분화 규격 (작업 참고사항)</label><input name="세분화규격" value="${esc(o['세분화규격']||'')}" placeholder="예: 세부 치수·조건 등 작업자가 참고할 내용">
   <label>계획 수량(M)</label><input type="number" name="계획수량" min="0" value="${esc(String(o['계획수량']??'').replace(/,/g,''))}">
@@ -726,7 +728,7 @@ window.openWoPopup=async number=>{
   ${o['세분화규격']?`<tr><th>세분화 규격</th><td>${esc(o['세분화규격'])}</td></tr>`:''}
   <tr><th>계획 수량</th><td>${numFmt(o['계획수량'])}M</td></tr><tr><th>생산 수량</th><td>${numFmt(o['생산수량'])}M</td></tr>
   <tr><th>납품일자</th><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td></tr>
-  <tr><th>상태</th><td>${woBadge(o['상태'])}</td></tr>${o['비고']?`<tr><th>비고</th><td>${esc(o['비고'])}</td></tr>`:''}</table>
+  <tr><th>상태</th><td>${woBadge(o)}</td></tr>${o['비고']?`<tr><th>비고</th><td>${esc(o['비고'])}</td></tr>`:''}</table>
   <button onclick="closeModal()">닫기</button>`);
 };
 function woSelectHtml(current, mode){
@@ -734,7 +736,7 @@ function woSelectHtml(current, mode){
   let opts=workOrders.filter(o=>mode==='out' ? o['상태']!=='출고완료' : !['작업완료','출고완료','보류'].includes(o['상태']));
   if(mode==='out') opts.sort((a,b)=>(b['상태']==='작업완료')-(a['상태']==='작업완료'));
   if(current && !opts.find(o=>o['번호']===current)){ const cur=workOrders.find(o=>o['번호']===current); if(cur) opts=[cur,...opts]; }
-  return `<label>작업지시</label><select name="작업지시번호" id="wo-select"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(o['상태'])})</option>`).join('')}</select>`;
+  return `<label>작업지시</label><select name="작업지시번호" id="wo-select"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
 }
 // 입력 팝업 자재 재고 표시 (3,000M 미만 재고 부족)
 function stockLine(cat,spec){
