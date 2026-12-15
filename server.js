@@ -773,19 +773,32 @@ async function ensureWoTab(sess) {
   }
   ensuredTabs.set(WO_TAB, Date.now());
 }
-function woStatus(o) {
-  if (o['상태']) return o['상태'];
+function woStatus(o, machines = []) {
+  if (o['상태'] === '보류' || o['상태'] === '출고완료') return o['상태'];
   if (o['출고일']) return '출고완료';
   if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
-  if (numVal(o['생산수량']) > 0) return '작업중';
+  if (numVal(o['생산수량']) > 0 || machines.length) return '작업중';
   return '대기';
 }
 async function readWorkOrders(sess, opts = {}) {
   await ensureWoTab(sess);
   const v = await readRange(sess, `${WO_TAB}!A${WO_FIRST_ROW}:L1000`, opts);
+  const machineMap = new Map();
+  if (opts.withMachines) {
+    await Promise.all(Object.entries(MACHINES).map(async ([machine, m]) => {
+      const values = await readRange(sess, `${m.tab}!${col(m.woCol)}${m.firstRow}:${col(m.woCol)}1000`, opts).catch(() => []);
+      values.forEach(r => {
+        const number = String(r[0] || '').trim();
+        if (!number) return;
+        if (!machineMap.has(number)) machineMap.set(number, new Set());
+        machineMap.get(number).add(machine + '호기');
+      });
+    }));
+  }
   return v.map((r, i) => {
     const o = { 거래처: r[0] || '', 등록일: r[1] || '', 제품: r[2] || '', 규격: r[3] || '', 계획수량: r[4] || '', 납품일자: r[5] || '', 출고일: r[6] || '', 비고: r[7] || '', 번호: r[8] || '', 생산수량: r[9] || '', 상태: r[10] || '', 세분화규격: r[11] || '', _sheetRow: i + WO_FIRST_ROW };
-    o['상태'] = woStatus(o);
+    o['작업호기'] = [...(machineMap.get(o['번호']) || [])].sort();
+    o['상태'] = woStatus(o, o['작업호기']);
     return o;
   }).filter(o => o['번호'] || o['거래처']);
 }
@@ -819,7 +832,7 @@ async function completeWorkOrderShipment(sess, number, date) {
   return { ...o, 출고일: date || todayKST(), 상태: '출고완료' };
 }
 app.get('/api/workorders', requireAuth, async (req, res) => {
-  try { res.json({ ok: true, rows: await readWorkOrders(req.session) }); }
+  try { res.json({ ok: true, rows: await readWorkOrders(req.session, { withMachines: true }) }); }
   catch (e) { res.status(502).json({ ok: false, error: '작업지시를 읽지 못했습니다: ' + e.message }); }
 });
 app.post('/api/workorders', requireAuth, async (req, res) => {

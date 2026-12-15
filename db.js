@@ -188,12 +188,33 @@ async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
 }
 
 // ---- 작업지시/BOM 업무 규칙 (시트 방식과 동일) ----
-function woStatus(o) {
-  if (o['상태']) return o['상태'];
+function woStatus(o, machines = []) {
+  if (o['상태'] === '보류' || o['상태'] === '출고완료') return o['상태'];
   if (o['출고일']) return '출고완료';
   if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
-  if (numVal(o['생산수량']) > 0) return '작업중';
+  if (numVal(o['생산수량']) > 0 || machines.length) return '작업중';
   return '대기';
+}
+async function workOrderMachines() {
+  const r = await q(`SELECT DISTINCT data->>'작업지시번호' AS number, machine
+    FROM production_records
+    WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL
+      AND COALESCE(data->>'작업지시번호','') <> ''`);
+  const map = new Map();
+  for (const row of r.rows) {
+    if (!map.has(row.number)) map.set(row.number, new Set());
+    if (row.machine) map.get(row.number).add(row.machine + '호기');
+  }
+  return new Map([...map].map(([number, machines]) => [number, [...machines].sort()]));
+}
+async function enrichWorkOrders(rows) {
+  const machines = await workOrderMachines();
+  return rows.map(r => {
+    const o = pub(r);
+    o['작업호기'] = machines.get(o['번호']) || [];
+    o['상태'] = woStatus(o, o['작업호기']);
+    return o;
+  });
 }
 async function findWorkOrder(number) {
   if (!number) return null;
@@ -210,6 +231,8 @@ async function adjustWorkOrderQty(number, delta) {
     status = (numVal(o['계획수량']) > 0 && qty >= numVal(o['계획수량'])) ? '작업완료' : (qty > 0 ? '작업중' : '대기');
   o['생산수량'] = qty; o['상태'] = status;
   await updateRecord(row, o);
+  o['작업호기'] = (await workOrderMachines()).get(number) || [];
+  o['상태'] = woStatus(o, o['작업호기']);
   return o;
 }
 async function completeWorkOrderShipment(number, date) {
@@ -293,7 +316,20 @@ async function handleDbApi(req, res) {
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = {}; prodFields(b.machine).forEach(f => data[f.name] = ['생산량', '생산Lot', '비고'].includes(f.name) ? '' : (b[f.name] || ''));
       const row = await insertTop('prod' + b.machine, data);
-      return send(200, { ok: true, row: row.sheet_row, id: row.id });
+      let workOrder = null;
+      if (data['작업지시번호']) {
+        const woRow = await findWorkOrder(data['작업지시번호']);
+        if (woRow) {
+          workOrder = { ...woRow.data };
+          if (!['작업완료','출고완료','보류'].includes(workOrder['상태'])) {
+            workOrder['상태'] = '작업중';
+            await updateRecord(woRow, workOrder);
+          }
+          workOrder['작업호기'] = (await workOrderMachines()).get(data['작업지시번호']) || [];
+          workOrder['상태'] = woStatus(workOrder, workOrder['작업호기']);
+        }
+      }
+      return send(200, { ok: true, row: row.sheet_row, id: row.id, workOrder });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)\/qty$/)) && method === 'PATCH') {
       const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
@@ -411,7 +447,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row });
     }
     if (p === '/api/workorders' && method === 'GET') {
-      const rows = (await listRecords('workorders')).map(r => { const o = pub(r); o['상태'] = woStatus(o); return o; }).filter(o => o['번호'] || o['거래처']);
+      const rows = (await enrichWorkOrders(await listRecords('workorders'))).filter(o => o['번호'] || o['거래처']);
       return send(200, { ok: true, rows });
     }
     if (p === '/api/workorders' && method === 'POST') {
@@ -446,7 +482,7 @@ async function handleDbApi(req, res) {
       }
       const shipments = (await listRecords('moveOut')).map(pub).filter(r => r['거래처'] === '라지' && r['날짜'])
         .map(r => ({ 날짜: r['날짜'], 거래처: r['거래처'], 품목: r['품목'], 규격: r['규격'], 수량: r['수량'], 비고: r['비고'], 작업지시번호: r['작업지시번호'], _sheetRow: r._sheetRow }));
-      const orders = (await listRecords('workorders')).map(r => { const o = pub(r); o['상태'] = woStatus(o); return o; }).filter(o => o['거래처'] === '라지');
+      const orders = (await enrichWorkOrders(await listRecords('workorders'))).filter(o => o['거래처'] === '라지');
       return send(200, { ok: true, today: todayRows, records, shipments, orders });
     }
     if (p === '/api/raji' && method === 'POST') {
