@@ -296,14 +296,19 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
 }
 @media(max-width:640px){
   .layout{flex-direction:column}
-  .sidebar{width:100%;flex:none;height:auto;position:static;flex-direction:row;flex-wrap:nowrap;align-items:center;padding:8px;overflow-x:auto;overflow-y:hidden}
-  .brand{flex:0 0 auto;padding:0 4px 0 0}
-  .brand b{display:none}
+  .sidebar{width:100%;flex:none;height:auto;position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px;overflow:visible}
+  .brand{grid-column:1/-1;flex-direction:row;justify-content:flex-start;gap:8px;padding:0 2px 4px;text-align:left}
+  .brand-mark{width:32px;height:32px}
+  .brand b{display:block;font-size:15px}
+  .brand span{display:block;font-size:11px}
   .side-section{display:none}
-  .sidebar>button{width:auto;min-height:42px;padding:6px 9px;flex-direction:row;gap:5px;font-size:13px;white-space:nowrap}
-  .sidebar>button svg{width:17px;height:17px}
-  .side-user{margin:0 0 0 auto;padding:0;border:0;flex-direction:row}
-  .side-user button,.side-user a button{width:auto;min-height:42px;padding:6px 9px;flex-direction:row;font-size:12px;white-space:nowrap}
-  .side-sync{margin:0;flex-direction:row}
-  .side-sync button{width:auto;min-height:42px;padding:6px 8px;white-space:nowrap}
+  .sidebar>button{width:100%;min-width:0;min-height:52px;padding:6px 2px;flex-direction:column;justify-content:center;gap:3px;font-size:12px;line-height:1.15;text-align:center;white-space:normal}
+  .sidebar>button svg{width:19px;height:19px}
+  .side-badge{margin:1px 0 0;padding:1px 5px;font-size:10px}
+  .side-user,.side-sync{display:contents}
+  .side-user>div:first-child,.side-email,.side-sync-time{display:none}
+  .side-user a{display:block;min-width:0}
+  .side-user button,.side-user a button,.side-sync button{width:100%;min-width:0;min-height:52px;padding:6px 2px;flex-direction:column;justify-content:center;gap:3px;font-size:12px;line-height:1.15;text-align:center;white-space:normal}
+  .side-user button svg{width:18px;height:18px}
+  .main{padding:12px}
 }
