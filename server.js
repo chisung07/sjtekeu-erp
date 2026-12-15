@@ -112,9 +112,69 @@ app.get('/api/me', (req, res) => {
 app.get('/api/config', (req, res) => res.json({ ok: true, configured: configured(), allowedDomain: ALLOWED_DOMAIN, sheetId: SHEET_ID, baseUrl: BASE_URL || null }));
 
 // ---- Sheets ----
-function sheetsClient(sess) {
+function rawSheetsClient(sess) {
   const client = oauthClient(); client.setCredentials({ access_token: sess.accessToken, refresh_token: sess.refreshToken });
   return google.sheets({ version: 'v4', auth: client });
+}
+// 쓰기 전에 탭 그리드(열·행 수)를 확인하고 부족하면 자동으로 늘린다.
+// 예: 5호기 탭이 16열(P)까지만 있는데 작업지시번호를 R열(18)에 쓰면
+// "Range ('5호기'!R4) exceeds grid limits" 오류가 난다. 2호기 P열·3호기 W열·출고 H열 등
+// 모든 values.update/append 쓰기가 이 검사를 거친다.
+const gridCache = new Map(); // tab -> { cols, rows } 이미 충분하다고 확인한 크기
+function colIndex(letters) { let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+function parseRangeGrid(range, values) {
+  const bang = String(range || '').lastIndexOf('!');
+  if (bang < 0) return null;
+  const tab = String(range).slice(0, bang).replace(/^'|'$/g, '').replace(/''/g, "'");
+  const parts = String(range).slice(bang + 1).replace(/\$/g, '').split(':');
+  let startCol = 0, startRow = 0, maxCol = 0, maxRow = 0;
+  parts.forEach((p, i) => {
+    const m = p.match(/^([A-Za-z]+)?(\d+)?$/); if (!m) return;
+    const c = m[1] ? colIndex(m[1].toUpperCase()) : 0;
+    const r = m[2] ? Number(m[2]) : 0;
+    if (i === 0) { startCol = c; startRow = r; }
+    if (c > maxCol) maxCol = c;
+    if (r > maxRow) maxRow = r;
+  });
+  if (Array.isArray(values) && values.length) {
+    const width = Math.max(...values.map(v => (Array.isArray(v) ? v.length : 1)));
+    if (startCol) maxCol = Math.max(maxCol, startCol + width - 1);
+    if (startRow) maxRow = Math.max(maxRow, startRow + values.length - 1);
+  }
+  return tab && maxCol ? { tab, maxCol, maxRow } : null;
+}
+async function ensureGrid(sess, range, values, expandRows = true) {
+  const need = parseRangeGrid(range, values);
+  if (!need) return;
+  const needRows = expandRows ? need.maxRow : 0;
+  const cached = gridCache.get(need.tab);
+  if (cached && cached.cols >= need.maxCol && cached.rows >= needRows) return;
+  const sheets = rawSheetsClient(sess);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
+  const sh = (meta.data.sheets || []).find(x => x.properties.title === need.tab);
+  if (!sh) return; // 탭이 없으면 원래 쓰기에서 오류가 나도록 둔다 (ensureTab이 따로 처리)
+  const grid = sh.properties.gridProperties || {};
+  const cols = grid.columnCount || 0, rows = grid.rowCount || 0;
+  const requests = [];
+  if (cols < need.maxCol) requests.push({ appendDimension: { sheetId: sh.properties.sheetId, dimension: 'COLUMNS', length: need.maxCol - cols } });
+  if (rows < needRows) requests.push({ appendDimension: { sheetId: sh.properties.sheetId, dimension: 'ROWS', length: needRows - rows } });
+  if (requests.length) await sheets.spreadsheets.batchUpdate({ spreadsheetId: SHEET_ID, requestBody: { requests } });
+  gridCache.set(need.tab, { cols: Math.max(cols, need.maxCol), rows: Math.max(rows, needRows) });
+}
+function sheetsClient(sess) {
+  const sheets = rawSheetsClient(sess);
+  const origUpdate = sheets.spreadsheets.values.update.bind(sheets.spreadsheets.values);
+  const origAppend = sheets.spreadsheets.values.append.bind(sheets.spreadsheets.values);
+  sheets.spreadsheets.values.update = async params => {
+    await ensureGrid(sess, params.range, params.requestBody && params.requestBody.values);
+    return origUpdate(params);
+  };
+  sheets.spreadsheets.values.append = async params => {
+    // append는 행을 스스로 늘리므로 열만 확인한다
+    await ensureGrid(sess, params.range, params.requestBody && params.requestBody.values, false);
+    return origAppend(params);
+  };
+  return sheets;
 }
 // 속도: 시트 읽기 캐시 (짧은 TTL). 쓰기 요청이 오면 전부 무효화해 낡은 데이터를 보지 않는다.
 const readCache = new Map();
