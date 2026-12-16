@@ -40,9 +40,11 @@ function showPending(){
   el.style.display=pendingSaves?'':'none';
 }
 window.addEventListener('beforeunload',e=>{ if(pendingSaves>0){ e.preventDefault(); e.returnValue=''; } });
+let saveQueue=Promise.resolve();
 function optimisticSave(requestFn, onOk, resyncPaths){
   pendingSaves++; showPending();
-  requestFn().then(r=>{ if(onOk) onOk(r); }).catch(err=>{
+  // 연속 입력·삭제 저장이 순서가 바뀌어 옛 값이 마지막에 덮지 않게 한 건씩 보낸다.
+  saveQueue=saveQueue.then(()=>requestFn()).then(r=>{ if(onOk) onOk(r); }).catch(err=>{
     alert('저장하지 못했습니다: '+err.message+'\n목록을 서버 값으로 다시 불러옵니다.');
     (resyncPaths||[]).forEach(p=>invalidateApiCache(p)); render();
   }).finally(()=>{ pendingSaves--; showPending(); });
