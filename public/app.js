@@ -759,7 +759,7 @@ async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns"><button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}','${o._id||''}')">삭제</button></span></td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns">${['작업완료','출고완료'].includes(o['상태'])?'':`<button onclick="event.stopPropagation();completeWo(${o._sheetRow},'${o._id||''}')">완료</button>`}<button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}','${o._id||''}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
@@ -768,6 +768,7 @@ async function workOrderPage(){
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
+window.completeWo=async(row,id)=>{ const o=workOrders.find(x=>x._sheetRow===row); if(o){o['상태']='작업완료';o['수동완료']='Y';syncWoCache();render();} optimisticSave(()=>api('/api/workorders/'+row+'/complete'+(id?('?id='+encodeURIComponent(id)):''),{method:'POST',body:'{}',keepCache:true}),null,['/api/workorders']); };
 window.openWoForm=row=>{
   const o=row?workOrders.find(x=>x._sheetRow===row)||{}:{};
   openModal(`<h3>작업지시 ${row?'수정':'입력'}</h3><form onsubmit="return submitWo(event,${row||'null'})">
