@@ -371,7 +371,7 @@ async function dashboard(){
   invItems=inv.items; const neg=inv.items.filter(x=>x.stock<3000);
   const num=v=>Number(String(v??'').replace(/,/g,''))||0;
   const fmt=v=>num(v).toLocaleString('ko-KR');
-  const machines=[['2','2호기',p2.rows],['3','3호기',p3.rows],['5','5호기',p5.rows]];
+  const machines=[['2','2호기',p2.rows],['5','5호기',p5.rows],['3','3호기',p3.rows]];
   const card=([m,name,rows])=>{
     const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base); const blankRows=todayRows.filter(r=>!r['생산량']); const workingRow=blankRows[blankRows.length-1];
     const last=rows[0]?rows[0]['날짜'].slice(0,10):'—';
