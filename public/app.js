@@ -206,7 +206,7 @@ window.onSearch=q=>{
   const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.slice(0,100).map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
   const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
 };
-function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['비고'])}" id="note-${kind}-${r._sheetRow}" aria-label="비고" style="width:180px"><button onclick="saveNote('${kind}','${m}',${r._sheetRow})">저장</button></span>`; }
+function noteCell(kind,m,r){ return `<span class="qty"><input value="${esc(r['비고'])}" id="note-${kind}-${r._sheetRow}" aria-label="비고" style="width:180px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveNote('${kind}','${m}',${r._sheetRow});this.blur();}"></span>`; }
 
 async function init(){
   try{ me=await api('/api/me'); }catch(e){ $('#app').innerHTML=`<div class="card"><h2>서버에 연결하지 못했습니다</h2><p>${esc(e.message)}</p><p>서버가 실행 중인지, BASE_URL이 맞는지 확인하세요.</p></div>`; return; }
@@ -368,7 +368,7 @@ async function machinePage(){
   const d=await api(`/api/production?machine=${m}&limit=500`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량"><button onclick="saveQty('${m}',${r._sheetRow})">저장</button></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업지시번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
@@ -610,6 +610,7 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
     ['/api/production','/api/workorders']);
   return false; };
 window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
+  if(curRows[row]&&String(curRows[row]['생산량']??'')===String(v)) return;
   if(curRows[row]) curRows[row]['생산량']=v;
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   optimisticSave(()=>api(`/api/production/${m}/${row}/qty`,{method:'PATCH',body:JSON.stringify({qty:v}),keepCache:true}),
@@ -617,6 +618,7 @@ window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
       if(o){ o['생산수량']=r.workOrder['생산수량']; o['상태']=r.workOrder['상태']; o['작업호기']=[...new Set([...(o['작업호기']||[]),...(r.workOrder['작업호기']||[]),m+'호기'])].sort(); syncWoCache(); } } },
     ['/api/production','/api/workorders']); };
 window.saveNote=(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value;
+  if(curRows[row]&&String(curRows[row]['비고']??'')===String(v)) return;
   const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`;
   if(curRows[row]) curRows[row]['비고']=v;
   optimisticSave(()=>api(path,{method:'PATCH',body:JSON.stringify({note:v}),keepCache:true}),null,[kind==='prod'?'/api/production':'/api/workdata']); };
