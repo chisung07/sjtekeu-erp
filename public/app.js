@@ -812,6 +812,17 @@ function expandLots(ranges){
   });
   return lots;
 }
+function rajiTodayGroups(){
+  const groups=new Map();
+  (rajiData.today||[]).forEach(r=>{
+    const spec=(r['품목']+' '+r['규격']).trim();
+    const key=r['작업지시번호']?'wo:'+r['작업지시번호']:'spec:'+spec;
+    if(!groups.has(key)) groups.set(key,{key,품목:r['품목'],규격:r['규격'],spec,작업지시번호:r['작업지시번호']||'',생산량:0,hasQty:false,emptyQty:false,count:0});
+    const g=groups.get(key), qty=Number(String(r['생산량']??'').replace(/,/g,''))||0;
+    g.count++; g.생산량+=qty; if(r['생산량']!==''&&r['생산량']!=null) g.hasQty=true; else g.emptyQty=true;
+  });
+  return [...groups.values()];
+}
 function rajiItems(){
   // 최근 출고 건: 출고 대기(작업완료·출고 전) 맨 위 + 성적서 기록/라지 출고 + 오늘 생산중
   const items=[], seen=new Set();
@@ -828,12 +839,10 @@ function rajiItems(){
     if(items.some(i=>i.날짜===String(s['날짜']).slice(0,10)&&i.규격===spec)) return;
     items.push({key:'ship:'+s._sheetRow, 날짜:String(s['날짜']).slice(0,10), 규격:spec, 생산량:s['수량'], 상태:'출고완료', 체크:false, 성적:false, 작업지시번호:s['작업지시번호'], record:null});
   });
-  const todayRows=rajiData.today||[];
-  if(todayRows.length){
-    const spec=(todayRows[0]['품목']+' '+todayRows[0]['규격']).trim();
-    if(!items.some(i=>i.규격===spec&&i.상태==='생산중'))
-      items.push({key:'today', 날짜:today(), 규격:spec, 생산량:todayRows.reduce((a,r)=>a+(Number(String(r['생산량']).replace(/,/g,''))||0),0), 상태:'생산중', 체크:false, 성적:false, 작업지시번호:todayRows[0]['작업지시번호']||'', record:null});
-  }
+  rajiTodayGroups().forEach(g=>{
+    if(!items.some(i=>i.상태==='생산중'&&(g.작업지시번호?i.작업지시번호===g.작업지시번호:i.규격===g.spec)))
+      items.push({key:'today:'+g.key, 날짜:today(), 규격:g.spec, 생산량:g.hasQty?g.생산량:'', 상태:'생산중', 체크:false, 성적:false, 작업지시번호:g.작업지시번호, record:null});
+  });
   const waiting=items.filter(i=>i.대기), rest=items.filter(i=>!i.대기).sort((a,b)=>String(b.날짜).localeCompare(String(a.날짜)));
   return [...waiting,...rest];
 }
@@ -850,7 +859,7 @@ async function rajiPage(){
     <span class="dash-sub" id="raji-save-state">${rajiSaved?'저장됨':'미저장'}</span>
     <button class="primary" onclick="saveRaji()">저장</button> <button onclick="printRaji()">⎙ 인쇄 / PDF</button></span></div>
     <div class="raji-sec"><span class="raji-dot"></span>오늘 생산 중</div>
-    <div class="raji-box">${(rajiData.today||[]).length?rajiData.today.map((r,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+i?'selected':''}" onclick="selectTodayRaji(${i})"><span class="raji-spec">${esc(r['품목'])} ${esc(String(r['규격']).replace('*','×'))}</span><span>${esc(r['작업지시번호']||'')}</span><span class="${r['생산량']?'raji-qty':'raji-none'}">${r['생산량']?numFmt(r['생산량'])+'M':'미입력'}</span></button>`).join(''):'<div class="dash-sub" style="padding:12px 16px">오늘 라지 2차 생산 기록이 없습니다.</div>'}</div>
+    <div class="raji-box">${rajiTodayGroups().length?rajiTodayGroups().map((g,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+g.key?'selected':''}" onclick="selectTodayRaji(${i})"><span class="raji-spec">${esc(g.품목)} ${esc(String(g.규격).replace('*','×'))}</span><span>${esc(g.작업지시번호||'')}</span><span class="${g.hasQty?'raji-qty':'raji-none'}">${g.hasQty?numFmt(g.생산량)+'M'+(g.emptyQty?' · 작업중':''):'미입력'}</span></button>`).join(''):'<div class="dash-sub" style="padding:12px 16px">오늘 라지 2차 생산 기록이 없습니다.</div>'}</div>
     <div class="raji-sec-row"><span class="raji-sec"><span class="raji-dot"></span>최근 출고 건 <span class="raji-note">${_wait?'출고 대기 '+_wait+'건 · ':''}최근 3건 · 스크롤해서 더 보기</span> <span class="raji-hint">행을 누르면 아래 입력·미리보기에 반영됩니다</span></span>
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
@@ -881,9 +890,9 @@ function draftFromItem(i){
   return d;
 }
 window.selectRajiItem=key=>{ const i=rajiItems().find(x=>x.key===key); if(!i) return; rajiSelectedKey=key; rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; render(); };
-window.selectTodayRaji=i=>{ rajiSelectedKey='today:'+i; const r=rajiData.today[i]; const d=newRajiDraft();
-  d.규격=(r['품목']+' '+r['규격']).trim(); d.작업지시번호=r['작업지시번호']||''; d.생산량=r['생산량']||''; d.상태='생산중';
-  const rec=(rajiData.records||[]).find(x=>x['규격']===d.규격&&x['출고일']===today());
+window.selectTodayRaji=i=>{ const g=rajiTodayGroups()[i]; if(!g) return; rajiSelectedKey='today:'+g.key; const d=newRajiDraft();
+  d.규격=g.spec; d.작업지시번호=g.작업지시번호||''; d.생산량=g.hasQty?g.생산량:''; d.상태='생산중';
+  const rec=(rajiData.records||[]).find(x=>x['규격']===d.규격&&x['출고일']===today()&&(!d.작업지시번호||x['작업지시번호']===d.작업지시번호));
   rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; render(); };
 window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; render(); };
 function rajiDirty(){ rajiSaved=false; const el=document.getElementById('raji-save-state'); if(el) el.textContent='미저장'; }
