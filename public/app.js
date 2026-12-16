@@ -1,5 +1,6 @@
 /* SJ테크 ERP - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
-   Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다. */
+   Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다.
+   라지성적서는 출고 전 작업지시를 기준으로 표시한다. */
 const $=s=>document.querySelector(s);
 let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories'};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
