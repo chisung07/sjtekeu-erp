@@ -44,7 +44,7 @@ let saveQueue=Promise.resolve();
 function optimisticSave(requestFn, onOk, resyncPaths){
   pendingSaves++; showPending();
   // 연속 입력·삭제 저장이 순서가 바뀌어 옛 값이 마지막에 덮지 않게 한 건씩 보낸다.
-  saveQueue=saveQueue.then(()=>requestFn()).then(r=>{ if(onOk) onOk(r); }).catch(err=>{
+  saveQueue=saveQueue.then(()=>requestFn()).then(r=>{ (resyncPaths||[]).forEach(p=>invalidateApiCache(p)); if(onOk) onOk(r); }).catch(err=>{
     alert('저장하지 못했습니다: '+err.message+'\n목록을 서버 값으로 다시 불러옵니다.');
     (resyncPaths||[]).forEach(p=>invalidateApiCache(p)); render();
   }).finally(()=>{ pendingSaves--; showPending(); });
@@ -348,7 +348,7 @@ async function dashboard(){
   const base = state.baseDate || today();
   const month = base.slice(0,7);
   const [p2,p5,p3,inv,mi,mo,insp]=await Promise.all([
-    api('/api/production?machine=2&limit=100'),api('/api/production?machine=5&limit=100'),api('/api/production?machine=3&limit=100'),
+    api('/api/production?machine=2&limit=500'),api('/api/production?machine=5&limit=500'),api('/api/production?machine=3&limit=500'),
     api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').then(d=>({rows:d.rows||[]})).catch(()=>({rows:[]}))]);
   invItems=inv.items; const neg=inv.items.filter(x=>x.stock<3000);
   const num=v=>Number(String(v??'').replace(/,/g,''))||0;
