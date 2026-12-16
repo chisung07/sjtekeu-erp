@@ -105,13 +105,14 @@ function prodFields(machine) {
     : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
   const fields = base.map((name, i) => ({ name, col: i + 1 }));
   fields.push({ name: '작업지시번호', col: MACHINES[machine].woCol });
+  fields.push({ name: '공정', col: MACHINES[machine].woCol + 1 });
   return fields;
 }
 const F = names => names.map((name, i) => ({ name, col: i + 1 }));
 const DATASETS = {};
 for (const m of ['2', '5', '3']) {
   DATASETS['prod' + m] = { table: 'production_records', machine: m, tab: MACHINES[m].tab, firstRow: MACHINES[m].firstRow, fields: prodFields(m), keyField: '날짜' };
-  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고', '작업지시번호']), keyField: '날짜' };
+  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고', '작업지시번호', '공정']), keyField: '날짜' };
 }
 DATASETS.moveIn = { table: 'movements', type: 'in', tab: '입고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
 DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
@@ -308,6 +309,7 @@ async function completeWorkOrderShipment(number, date) {
 const bomQty = qty => Math.floor((Number(qty) || 0) / 1000) * 1000;
 function stageOf(o, machine) {
   if (!o || String(machine) === '3') return '';
+  if (o['공정']) return o['공정'];
   if (String(o['품목'] || '').includes('(1차)')) return '1차';
   if (String(o['알루미늄거래처'] || '').trim() === '1차') return '2차';
   return '';
