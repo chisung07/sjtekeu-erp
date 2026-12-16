@@ -645,13 +645,13 @@ window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
   if(curRows[row]&&String(curRows[row]['생산량']??'')===String(v)) return;
   if(curRows[row]) curRows[row]['생산량']=v;
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
-  optimisticSave(()=>api(`/api/production/${m}/${row}/qty`,{method:'PATCH',body:JSON.stringify({qty:v}),keepCache:true}),
+  optimisticSave(()=>api(`/api/production/${m}/${row}/qty${curRows[row]&&curRows[row]._id?('?id='+encodeURIComponent(curRows[row]._id)):''}`,{method:'PATCH',body:JSON.stringify({qty:v}),keepCache:true}),
     r=>{ if(r.workOrder){ const o=workOrders.find(x=>x['번호']===r.workOrder['번호']);
       if(o){ o['생산수량']=r.workOrder['생산수량']; o['상태']=r.workOrder['상태']; o['작업호기']=[...new Set([...(o['작업호기']||[]),...(r.workOrder['작업호기']||[]),m+'호기'])].sort(); syncWoCache(); } } },
     ['/api/production','/api/workorders']); };
 window.saveNote=(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'+row).value;
   if(curRows[row]&&String(curRows[row]['비고']??'')===String(v)) return;
-  const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`;
+  const path=(kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`)+(curRows[row]&&curRows[row]._id?('?id='+encodeURIComponent(curRows[row]._id)):'');
   if(curRows[row]) curRows[row]['비고']=v;
   optimisticSave(()=>api(path,{method:'PATCH',body:JSON.stringify({note:v}),keepCache:true}),null,[kind==='prod'?'/api/production':'/api/workdata']); };
 window.saveWorkField=(m,row,field,value)=>{
@@ -659,7 +659,7 @@ window.saveWorkField=(m,row,field,value)=>{
   r[field]=value;
   const b={machine:m,날짜:r['날짜'],거래처:r['거래처'],품목:r['품목'],규격:r['규격']};
   M[m].work.forEach(f=>b[f]=r[f]||'');
-  optimisticSave(()=>api(`/api/workdata/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workdata']);
+  optimisticSave(()=>api(`/api/workdata/${m}/${row}${r._id?('?id='+encodeURIComponent(r._id)):''}`,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workdata']);
 };
 window.openWorkForm=(m, pre, row)=>{
   const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
