@@ -139,6 +139,15 @@ async function getByRow(dataset, sheetRow) {
   const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND sheet_row=$2 AND deleted_at IS NULL`, [dataset, Number(sheetRow)]);
   return r.rows[0] || null;
 }
+async function getById(dataset, id) {
+  const d = DATASETS[dataset];
+  const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND id=$2 AND deleted_at IS NULL`, [dataset, id]);
+  return r.rows[0] || null;
+}
+async function getForDelete(dataset, sheetRow, id) {
+  if (id) { const byId = await getById(dataset, id); if (byId) return byId; }
+  return getByRow(dataset, sheetRow);
+}
 async function insertTop(dataset, data) {
   const d = DATASETS[dataset], id = data._id || newId();
   const client = await getPool().connect();
@@ -152,11 +161,12 @@ async function insertTop(dataset, data) {
     return r.rows[0];
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
-function workdataFromProduction(machine, data) {
+function workdataFromProduction(machine, data, prodId) {
   const out = { 날짜: data['날짜'] || '', 거래처: data['거래처'] || '', 품목: data['품목'] || '', 규격: data['규격'] || '' };
   MACHINES[machine].workFields.forEach(f => out[f] = '');
   out['비고'] = '';
   out['작업지시번호'] = data['작업지시번호'] || '';
+  if (prodId) out._prodId = prodId;
   return out;
 }
 async function ensureTodayWorkdata(machine) {
@@ -379,7 +389,7 @@ async function handleDbApi(req, res) {
       const sameKey = d => String(d['날짜'] || '').slice(0, 10) === String(data['날짜'] || '').slice(0, 10) && d['거래처'] === data['거래처'] && String(d['품목'] || '').replace(/\(1차\)$/, '') === String(data['품목'] || '').replace(/\(1차\)$/, '') && d['규격'] === data['규격'];
       const prodCount = (await listRecords('prod' + b.machine)).filter(r => sameKey(r.data)).length;
       const workCount = (await listRecords('work' + b.machine)).filter(r => sameKey(r.data)).length;
-      if (workCount < prodCount) await insertTop('work' + b.machine, workdataFromProduction(b.machine, data));
+      if (workCount < prodCount) await insertTop('work' + b.machine, workdataFromProduction(b.machine, data, row.id));
       let workOrder = null;
       if (data['작업지시번호']) {
         const woRow = await findWorkOrder(data['작업지시번호']);
@@ -396,7 +406,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row, id: row.id, workOrder });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)\/qty$/)) && method === 'PATCH') {
-      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = await getForDelete('prod' + m[1], m[2], req.query.id); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       const qty = b.qty === '' || b.qty == null ? '' : Number(b.qty);
       if (qty !== '' && (!Number.isFinite(qty) || qty < 0)) return send(400, { ok: false, error: '생산량은 0 이상의 숫자여야 합니다.' });
       const oldQty = numVal(row.data['생산량']);
@@ -455,6 +465,14 @@ async function handleDbApi(req, res) {
       const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       const qty = numVal(row.data['생산량']);
       await deleteRecord(row);
+      const workRows = await listRecords('work' + m[1]);
+      const normItem = v => String(v || '').replace(/\(1차\)$/, '');
+      const linked = workRows.find(r => r.data._prodId === row.id)
+        || workRows.find(r => String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10)
+          && r.data['거래처'] === row.data['거래처'] && normItem(r.data['품목']) === normItem(row.data['품목'])
+          && r.data['규격'] === row.data['규격']
+          && (!row.data['작업지시번호'] || !r.data['작업지시번호'] || r.data['작업지시번호'] === row.data['작업지시번호']));
+      if (linked) await deleteRecord(linked);
       if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
       if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
       return send(200, { ok: true });
@@ -472,7 +490,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row, id: row.id });
     }
     if ((m = p.match(/^\/api\/workdata\/(\d)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
-      const row = await getByRow('work' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = method === 'DELETE' ? await getForDelete('work' + m[1], m[2], req.query.id) : await getByRow('work' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = { ...row.data };
@@ -496,7 +514,7 @@ async function handleDbApi(req, res) {
     }
     if ((m = p.match(/^\/api\/movements\/(in|out)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
       const ds = m[1] === 'out' ? 'moveOut' : 'moveIn';
-      const row = await getByRow(ds, m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = method === 'DELETE' ? await getForDelete(ds, m[2], req.query.id) : await getByRow(ds, m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['날짜'] || !b['품목'] || !b['규격'] || b['수량'] == null || b['수량'] === '') return send(400, { ok: false, error: '날짜·품목·규격·수량은 필수입니다.' });
       const data = { ...row.data };
@@ -528,7 +546,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row, id: row.id });
     }
     if ((m = p.match(/^\/api\/inspection\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
-      const row = await getByRow('inspections', m[1]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = method === 'DELETE' ? await getForDelete('inspections', m[1], req.query.id) : await getByRow('inspections', m[1]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['날짜'] || !b['설비'] || !b['점검항목']) return send(400, { ok: false, error: '날짜·설비·점검항목은 필수입니다.' });
       const data = {}; DATASETS.inspections.fields.forEach(f => data[f.name] = b[f.name] || '');
@@ -551,7 +569,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id });
     }
     if ((m = p.match(/^\/api\/workorders\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
-      const row = await getByRow('workorders', m[1]); if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
+      const row = method === 'DELETE' ? await getForDelete('workorders', m[1], req.query.id) : await getByRow('workorders', m[1]); if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['거래처'] || !b['제품'] || !b['규격']) return send(400, { ok: false, error: '거래처·제품·규격은 필수입니다.' });
       await updateRecord(row, { ...row.data, 거래처: b['거래처'], 제품: b['제품'], 규격: b['규격'],
