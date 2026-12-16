@@ -112,6 +112,7 @@ body.dark .wo-ref{background:#173a5e;border-color:#1c5a8a;color:#a5d8ff}
 .st-done{background:#e6fcf5;color:#087f5b;border-color:#96f2d7}
 .st-shipped{background:#e7f5ff;color:#1864ab;border-color:#a5d8ff}
 .st-ing{background:#fff4e6;color:#d9480f;border-color:#ffd8a8}
+.st-working{background:#e6fcf5;color:#087f5b;border-color:#96f2d7}
 .st-hold{background:#fff1f1;color:var(--red);border-color:#ffc9c9}
 .stock-line{font-size:13px;color:var(--muted);min-height:18px;margin-top:2px}
 .stock-low{color:var(--red);font-weight:700}
