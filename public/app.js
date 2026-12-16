@@ -928,6 +928,10 @@ window.rajiDefectLot=(lot,k,v)=>{ rajiDraft.defects=rajiDraft.defects||[]; let x
 window.rajiMeasure=(k,i,v)=>{ rajiDraft.measures[k][i]=v; rajiDirty(); refreshRajiPreview(); };
 function refreshRajiPreview(){ const el=document.getElementById('raji-preview'); if(el) el.innerHTML=rajiStep===1?checklistPaper():gapjiPaper(); }
 const RAJI_SPECS=['612#ALGCPE 40*850','612#ALGCPE 40*885','612#ALGCPE 40*1020','612#ALGCPE 40*1150','ALPE 100*500','ALPE 100*600','ALPE 100*700','ALPE 200*700','ALPE 200*870'];
+window.focusNextRajiInput=el=>{
+  const inputs=[...document.querySelectorAll('.raji-grid input.raji-inline')], i=inputs.indexOf(el), next=inputs[i+1];
+  if(next){ next.focus(); next.select(); } else el.blur();
+};
 function rajiStep1Html(){
   const d=rajiDraft, lots=expandLots(d.lotRanges);
   const defectOf=lot=>(d.defects||[]).find(x=>x.lot===lot)||{};
@@ -939,15 +943,15 @@ function rajiStep1Html(){
     <div><label>규격</label><select onchange="rajiField('규격',this.value);render()">${specs.map(x=>`<option value="${esc(x)}" ${x===d.규격?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
   </div>
   <div class="raji-sec">Lot 범위</div>
-  ${(d.lotRanges||[]).map((rg,i)=>`<div class="lot-range-row"><input value="${esc(rg)}" placeholder="예: SJ261209-01~05" oninput="rajiLotRange(${i},this.value)" onchange="render()">
+  ${(d.lotRanges||[]).map((rg,i)=>`<div class="lot-range-row"><input class="raji-inline" value="${esc(rg)}" placeholder="예: SJ261209-01~05" oninput="rajiLotRange(${i},this.value)" onchange="render()" onkeydown="if(event.key==='Enter'){event.preventDefault();render();setTimeout(()=>{const n=document.querySelector('.raji-grid input[data-raji-defect]');if(n){n.focus();n.select();}},0);}">
     <button class="lot-del" title="범위 삭제" onclick="delLotRange(${i})">×</button></div>`).join('')}
   <button class="lot-add" onclick="addLotRange()">+ 범위 추가</button>
   <div class="raji-sec">불량</div>
   <div class="defect-table">
     <div class="defect-head"><span>Lot No.</span><span>불량 내용</span><span>수량</span></div>
     <div class="defect-body">${lots.length?lots.map(lot=>{ const x=defectOf(lot); return `<div class="defect-line"><span class="defect-lot">${esc(lot)}</span>
-      <input placeholder="—" value="${esc(x.내용||'')}" oninput="rajiDefectLot('${esc(lot)}','내용',this.value)">
-      <input placeholder="—" value="${esc(x.수량||'')}" oninput="rajiDefectLot('${esc(lot)}','수량',this.value)"></div>`; }).join('')
+      <input class="raji-inline" data-raji-defect="1" placeholder="—" value="${esc(x.내용||'')}" oninput="rajiDefectLot('${esc(lot)}','내용',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();focusNextRajiInput(this);}">
+      <input class="raji-inline" placeholder="—" value="${esc(x.수량||'')}" oninput="rajiDefectLot('${esc(lot)}','수량',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();focusNextRajiInput(this);}"></div>`; }).join('')
       :'<div class="dash-sub" style="padding:10px">Lot 범위를 입력하면 Lot별로 불량을 적을 수 있습니다.</div>'}</div>
   </div>
   </div><div><div class="dash-sub" style="margin-bottom:6px">체크리스트 미리보기</div><div id="raji-preview" class="print-area">${checklistPaper()}</div></div></div>`;
@@ -967,7 +971,7 @@ function rajiWidth(){ const m=String(rajiDraft.규격).match(/\*(\d+)/); return 
 function rajiIsAlpe(){ return /^ALPE/.test(String(rajiDraft.규격)); }
 function rajiStep2Html(){
   const d=rajiDraft, alpe=rajiIsAlpe();
-  const row=(label,key)=>`<label>${label}</label><div class="measure-row">${[0,1,2,3,4].map(i=>`<input placeholder="X${i+1}" value="${esc(d.measures[key][i]||'')}" oninput="rajiMeasure('${key}',${i},this.value)">`).join('')}</div>`;
+  const row=(label,key)=>`<label>${label}</label><div class="measure-row">${[0,1,2,3,4].map(i=>`<input class="raji-inline" placeholder="X${i+1}" value="${esc(d.measures[key][i]||'')}" oninput="rajiMeasure('${key}',${i},this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();focusNextRajiInput(this);}">`).join('')}</div>`;
   return `<div class="raji-grid"><div class="card">
   <p style="color:#667085">외관 판정은 양호로 고정됩니다. Lot번호는 체크리스트에서 연계됩니다. AL폭·GC폭·중량만 입력하세요.</p>
   ${row('AL폭','al')}${alpe?'':row('GC폭','gc')}${row('중량','weight')}
