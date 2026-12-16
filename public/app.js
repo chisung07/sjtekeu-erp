@@ -818,8 +818,11 @@ function refreshStockLines(form){
 
 // ---- 라지성적서 ----
 let rajiData=null, rajiDraft=null, rajiStep=1, rajiMonth='', rajiSaved=true, rajiSelectedKey='';
-function persistRajiDraft(){ try{ if(rajiDraft) localStorage.setItem('sjtech-raji-draft',JSON.stringify({draft:rajiDraft,step:rajiStep,saved:rajiSaved,selectedKey:rajiSelectedKey})); }catch{} }
+function rajiDraftStore(){ try{ return JSON.parse(localStorage.getItem('sjtech-raji-drafts')||'{}'); }catch{ return {}; } }
+function persistRajiDraft(){ try{ if(!rajiDraft) return; const key=rajiSelectedKey||('draft:'+(rajiDraft.작업지시번호||rajiDraft.규격||'new')); const all=rajiDraftStore(); all[key]={draft:rajiDraft,step:rajiStep,saved:rajiSaved,selectedKey:rajiSelectedKey}; localStorage.setItem('sjtech-raji-drafts',JSON.stringify(all)); localStorage.setItem('sjtech-raji-draft',JSON.stringify(all[key])); }catch{} }
+function storedRajiDraft(key){ const x=rajiDraftStore()[key]; return x&&x.draft&&!x.saved?x:null; }
 function restoreRajiDraft(){ try{ const x=JSON.parse(localStorage.getItem('sjtech-raji-draft')||'null'); if(x&&x.draft){ rajiDraft=x.draft; rajiStep=x.step||1; rajiSaved=!!x.saved; rajiSelectedKey=x.selectedKey||''; return true; } }catch{} return false; }
+window.addEventListener('beforeunload',persistRajiDraft);
 function expandLots(ranges){
   const lots=[];
   (ranges||[]).forEach(rg=>{
@@ -915,11 +918,14 @@ function draftFromItem(i){
   d.상태=i.상태==='생산중'?'생산중':(i.대기?'생산완료':'출고완료');
   return d;
 }
-window.selectRajiItem=key=>{ if(key===rajiSelectedKey&&rajiDraft&&!rajiSaved){ render(); return; } const i=rajiItems().find(x=>x.key===key); if(!i) return; rajiSelectedKey=key; rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; persistRajiDraft(); render(); };
+window.selectRajiItem=key=>{ if(key===rajiSelectedKey&&rajiDraft&&!rajiSaved){ render(); return; } const i=rajiItems().find(x=>x.key===key); if(!i) return; const stored=storedRajiDraft(key); rajiSelectedKey=key; if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||1; } else { rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; } persistRajiDraft(); render(); };
 window.selectRajiOrder=i=>{ const o=rajiOpenOrders()[i]; if(!o) return; if(rajiSelectedKey==='open:'+o['번호']&&rajiDraft&&!rajiSaved){ render(); return; } rajiSelectedKey='open:'+o['번호']; const d=newRajiDraft();
   d.규격=(o['제품']+' '+o['규격']).trim(); d.작업지시번호=o['번호']||''; d.생산량=o['생산수량']||''; d.상태=o['상태']==='작업완료'?'생산완료':'생산중';
   const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===d.작업지시번호);
-  rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; persistRajiDraft(); render(); };
+  const stored=storedRajiDraft(rajiSelectedKey);
+  if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||2; }
+  else { rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; }
+  persistRajiDraft(); render(); };
 window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; persistRajiDraft(); render(); };
 function rajiDirty(){ rajiSaved=false; persistRajiDraft(); const el=document.getElementById('raji-save-state'); if(el) el.textContent='미저장'; }
 window.rajiField=(k,v)=>{ rajiDraft[k]=v; rajiDirty(); refreshRajiPreview(); };
