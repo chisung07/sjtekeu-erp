@@ -303,7 +303,7 @@ window.runSync=async direction=>{
 };
 window.openSyncConflicts=()=>{
   const rows=(syncInfo&&syncInfo.conflicts)||[];
-  const brief=v=>v?esc(Object.values(v).filter(x=>x!==''&&x!=null).slice(0,5).join(' · ')):'(삭제됨)';
+  const brief=v=>{ if(!v) return '(삭제됨)'; const flat=Object.entries(v).map(([k,x])=>k+': '+(Array.isArray(x)?x.join(', '):(x&&typeof x==='object'?Object.entries(x).map(([k2,x2])=>k2+'['+(Array.isArray(x2)?x2.length:Object.keys(x2||{}).length)+']').join(', '):x))).filter(t=>!t.endsWith(': ')); return esc(flat.join(' · ').slice(0,600)); };
   openModal(`<h3>동기화 충돌</h3><p style="color:#667085">양쪽에서 다르게 바뀐 항목입니다. 어느 쪽 값을 쓸지 고르세요. DB 값을 고르면 다음 시트 반영 때 시트로 갑니다.</p>
   ${rows.map(c=>`<div class="sync-conflict"><b>${esc(c.dataset)}</b>
     <div>DB: ${brief(c.db)}</div><div>시트: ${brief(c.sheet)}</div>
