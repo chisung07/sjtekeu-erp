@@ -893,6 +893,8 @@ async function rajiPage(){
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div>
+    <div class="raji-sec"><span class="raji-dot"></span>작성된 성적서 <span class="raji-note">스크롤해서 지난 성적서 보기 · 출고월로 검색</span></div>
+    <div class="raji-list" id="raji-saved-list">${rajiSavedListHtml()}</div>
   </div>
   <div class="tabs"><button class="${rajiStep===1?'active':''}" onclick="rajiStep=1;persistRajiDraft();render()">체크리스트</button>
   <button class="${rajiStep===2?'active':''}" onclick="rajiStep=2;persistRajiDraft();render()">검사성적서</button></div>
@@ -910,6 +912,17 @@ function rajiListHtml(){
     <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${i.체크?'st-done':'st-ing'}">${i.체크?'작성됨':'미작성'}</span>
     <span class="raji-check-label">성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
 }
+function rajiSavedListHtml(){
+  let records=[...(rajiData.records||[])].sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
+  if(rajiMonth) records=records.filter(r=>String(r['출고일']).slice(0,7)===rajiMonth);
+  if(!records.length) return '<div class="dash-sub">작성된 성적서가 없습니다.</div>';
+  const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
+  return records.map(r=>`<button class="raji-row raji-ship ${rajiSelectedKey==='rec:'+r.id?'selected':''}" onclick="selectRajiItem('rec:${esc(r.id)}')">
+    <span class="raji-date">${esc(String(r['출고일']).slice(0,10))}</span><span class="raji-spec">${esc(String(r['규격']).replace('*','×'))}</span><span>${esc(r['작업지시번호']||'')}</span><span class="raji-qty">${r['생산량']?numFmt(r['생산량'])+'M':''}</span>
+    <span class="badge ${stCls[r['상태']]||'st-shipped'}">${esc(r['상태']||'')}</span>
+    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${r['체크리스트작성']?'st-done':'st-ing'}">${r['체크리스트작성']?'작성됨':'미작성'}</span>
+    <span class="raji-check-label">검사성적서</span><span class="badge ${r['성적서작성']?'st-done':'st-ing'}">${r['성적서작성']?'작성됨':'미작성'}</span></span></button>`).join('');
+}
 function newRajiDraft(){ return {id:'', 출고일:today(), 규격:'612#ALGCPE 40*850', 작업지시번호:'', 상태:'생산완료', 생산량:'', lotRanges:[], defects:[], measures:{al:['','','','',''],gc:['','','','',''],weight:['','','','','']}}; }
 function draftFromItem(i){
   if(i.record) return JSON.parse(JSON.stringify(i.record));
@@ -918,7 +931,9 @@ function draftFromItem(i){
   d.상태=i.상태==='생산중'?'생산중':(i.대기?'생산완료':'출고완료');
   return d;
 }
-window.selectRajiItem=key=>{ if(key===rajiSelectedKey&&rajiDraft&&!rajiSaved){ render(); return; } const i=rajiItems().find(x=>x.key===key); if(!i) return; const stored=storedRajiDraft(key,i.작업지시번호,i.규격,String(i.날짜).slice(0,10)); rajiSelectedKey=key; if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||1; } else { rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; } persistRajiDraft(); render(); };
+window.selectRajiItem=key=>{ if(key===rajiSelectedKey&&rajiDraft&&!rajiSaved){ render(); return; } let i=rajiItems().find(x=>x.key===key);
+  if(!i&&key.startsWith('rec:')){ const r=(rajiData.records||[]).find(x=>'rec:'+x.id===key); if(r) i={key,날짜:r['출고일'],규격:r['규격'],생산량:r['생산량'],상태:r['상태'],작업지시번호:r['작업지시번호'],record:r}; }
+  if(!i) return; const stored=storedRajiDraft(key,i.작업지시번호,i.규격,String(i.날짜).slice(0,10)); rajiSelectedKey=key; if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||1; } else { rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; } persistRajiDraft(); render(); };
 window.selectRajiOrder=i=>{ const o=rajiOpenOrders()[i]; if(!o) return; if(rajiSelectedKey==='open:'+o['번호']&&rajiDraft&&!rajiSaved){ render(); return; } rajiSelectedKey='open:'+o['번호']; const d=newRajiDraft();
   d.규격=(o['제품']+' '+o['규격']).trim(); d.작업지시번호=o['번호']||''; d.생산량=o['생산수량']||''; d.상태=o['상태']==='작업완료'?'생산완료':'생산중';
   const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===d.작업지시번호);
