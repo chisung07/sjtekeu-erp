@@ -339,3 +339,16 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
 body.dark .cat-chip:hover{background:#173a5e}
 body.dark .cat-spec-count{background:#1e242e}
 
+/* 기준정보 대메뉴·하위메뉴 */
+.sidebar>button.side-subitem{min-height:34px;padding-left:39px;font-size:13px;color:#cbd5e1}
+.sidebar>button.side-subitem.active{color:#fff}
+.master-tabs{margin:4px 0 16px}
+.master-cat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:900px){
+  .sidebar>button.side-subitem{min-height:46px;padding:5px 2px;font-size:11px;line-height:1.15}
+}
+@media(max-width:700px){.master-cat-grid{grid-template-columns:1fr}}
+@media(max-width:640px){
+  .sidebar>button.side-subitem{min-height:52px;padding:6px 2px;font-size:12px}
+}
+
