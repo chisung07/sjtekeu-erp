@@ -349,11 +349,10 @@ async function inventoryItems() {
 // ---- DB API (server.js가 DB 모드일 때만 호출) ----
 async function handleDbApi(req, res) {
   const p = req.path.startsWith('/api/') ? req.path : '/api' + req.path, method = req.method, b = req.body || {};
-  const send = (code, obj) => { const r = res.status(code).json(obj); if (method !== 'GET' && code < 300 && !p.startsWith('/api/backup') && !p.startsWith('/api/sync')) runSync('push').catch(() => {}); return r; };
+  const send = (code, obj) => res.status(code).json(obj);
   let m;
   try {
     await ensureSchema();
-    if (method === 'GET' && !p.startsWith('/api/backup') && !p.startsWith('/api/sync')) { try { await runSync('pull'); } catch (e) { /* 시트 연결 실패 시 DB 값으로 표시 */ } }
     if (p === '/api/backup' && method === 'GET') {
       const r = await q(`SELECT id, created_at, note, jsonb_array_length(payload->'records') AS records FROM backups ORDER BY id DESC LIMIT 30`);
       return send(200, { ok: true, backups: r.rows.map(x => ({ id: Number(x.id), createdAt: x.created_at, note: x.note, records: x.records })) });

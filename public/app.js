@@ -283,9 +283,6 @@ function syncBlockHtml(){
   const conflicts=(syncInfo.conflicts||[]).length;
   return `<div class="side-sync">
     <button onclick="openBackup()">백업·복구</button>
-    <button onclick="runSync('both')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'새로고침'}</button>
-    ${conflicts?`<button class="side-sync-conflict" onclick="openSyncConflicts()">충돌 ${conflicts}건 해결</button>`:''}
-    <div class="side-sync-time">${esc(syncTimeText())}</div>
   </div>`;
 }
 window.openBackup=async()=>{
