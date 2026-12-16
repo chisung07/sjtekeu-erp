@@ -823,14 +823,17 @@ function rajiTodayGroups(){
   });
   return [...groups.values()];
 }
+function rajiOpenOrders(){
+  const rank={'작업완료':0,'작업중':1,'대기':2,'보류':3};
+  return (rajiData.orders||[]).filter(o=>o['상태']!=='출고완료')
+    .sort((a,b)=>((rank[a['상태']]??4)-(rank[b['상태']]??4))||String(b['등록일']||'').localeCompare(String(a['등록일']||'')));
+}
 function rajiItems(){
   // 최근 출고 건: 출고 대기(작업완료·출고 전) 맨 위 + 성적서 기록/라지 출고 + 오늘 생산중
   const items=[], seen=new Set();
-  (rajiData.orders||[]).filter(o=>o['상태']==='작업완료').forEach(o=>{
-    items.push({key:'wo:'+o['번호'], 날짜:o['등록일']||today(), 규격:(o['제품']+' '+o['규격']).trim(), 생산량:o['생산수량']||o['계획수량'], 상태:'생산완료', 대기:true, 작업지시번호:o['번호'], record:null});
-    seen.add(o['번호']);
-  });
+  const openWo=new Set(rajiOpenOrders().map(o=>o['번호']));
   (rajiData.records||[]).forEach(r=>{
+    if(r['작업지시번호']&&openWo.has(r['작업지시번호'])&&r['상태']!=='출고완료') return;
     items.push({key:'rec:'+r.id, 날짜:r['출고일'], 규격:r['규격'], 생산량:r['생산량'], 상태:r['상태']||'출고완료', 체크:r['체크리스트작성'], 성적:r['성적서작성'], 작업지시번호:r['작업지시번호'], record:r});
     if(r['작업지시번호']) seen.add(r['작업지시번호']);
   });
@@ -839,28 +842,30 @@ function rajiItems(){
     if(items.some(i=>i.날짜===String(s['날짜']).slice(0,10)&&i.규격===spec)) return;
     items.push({key:'ship:'+s._sheetRow, 날짜:String(s['날짜']).slice(0,10), 규격:spec, 생산량:s['수량'], 상태:'출고완료', 체크:false, 성적:false, 작업지시번호:s['작업지시번호'], record:null});
   });
-  rajiTodayGroups().forEach(g=>{
-    if(!items.some(i=>i.상태==='생산중'&&(g.작업지시번호?i.작업지시번호===g.작업지시번호:i.규격===g.spec)))
-      items.push({key:'today:'+g.key, 날짜:today(), 규격:g.spec, 생산량:g.hasQty?g.생산량:'', 상태:'생산중', 체크:false, 성적:false, 작업지시번호:g.작업지시번호, record:null});
-  });
+
   const waiting=items.filter(i=>i.대기), rest=items.filter(i=>!i.대기).sort((a,b)=>String(b.날짜).localeCompare(String(a.날짜)));
   return [...waiting,...rest];
 }
 async function rajiPage(){
   rajiData=await api('/api/raji');
   if(!rajiDraft){
-    const first=rajiItems()[0];
-    rajiDraft=first?draftFromItem(first):newRajiDraft(); rajiSelectedKey=first?first.key:'';
-    rajiSaved=!!(first&&first.record);
+    const open=rajiOpenOrders()[0], first=rajiItems()[0];
+    if(open){
+      const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===open['번호']);
+      rajiDraft=rec?JSON.parse(JSON.stringify(rec)):{...newRajiDraft(),규격:(open['제품']+' '+open['규격']).trim(),작업지시번호:open['번호']||'',생산량:open['생산수량']||'',상태:open['상태']==='작업완료'?'생산완료':'생산중'};
+      rajiSelectedKey='open:'+open['번호']; rajiSaved=!!rec;
+    } else {
+      rajiDraft=first?draftFromItem(first):newRajiDraft(); rajiSelectedKey=first?first.key:'';
+      rajiSaved=!!(first&&first.record);
+    }
   }
-  const _items=rajiItems(), _wait=_items.filter(i=>i.대기).length;
   return `<div class="card raji-panel">
     <div class="raji-head"><h2>라지성적서</h2><span class="raji-head-btns">
     <span class="dash-sub" id="raji-save-state">${rajiSaved?'저장됨':'미저장'}</span>
     <button class="primary" onclick="saveRaji()">저장</button> <button onclick="printRaji()">⎙ 인쇄 / PDF</button></span></div>
-    <div class="raji-sec"><span class="raji-dot"></span>오늘 생산 중</div>
-    <div class="raji-box">${rajiTodayGroups().length?rajiTodayGroups().map((g,i)=>`<button class="raji-row ${rajiSelectedKey==='today:'+g.key?'selected':''}" onclick="selectTodayRaji(${i})"><span class="raji-spec">${esc(g.품목)} ${esc(String(g.규격).replace('*','×'))}</span><span>${esc(g.작업지시번호||'')}</span><span class="${g.hasQty?'raji-qty':'raji-none'}">${g.hasQty?numFmt(g.생산량)+'M'+(g.emptyQty?' · 작업중':''):'미입력'}</span></button>`).join(''):'<div class="dash-sub" style="padding:12px 16px">오늘 라지 2차 생산 기록이 없습니다.</div>'}</div>
-    <div class="raji-sec-row"><span class="raji-sec"><span class="raji-dot"></span>최근 출고 건 <span class="raji-note">${_wait?'출고 대기 '+_wait+'건 · ':''}최근 3건 · 스크롤해서 더 보기</span> <span class="raji-hint">행을 누르면 아래 입력·미리보기에 반영됩니다</span></span>
+    <div class="raji-sec"><span class="raji-dot"></span>출고 전 작업지시</div>
+    <div class="raji-box">${rajiOpenOrders().length?rajiOpenOrders().map((o,i)=>`<button class="raji-row ${rajiSelectedKey==='open:'+o['번호']?'selected':''}" onclick="selectRajiOrder(${i})"><span class="raji-spec">${esc(o['제품'])} ${esc(String(o['규격']).replace('*','×'))}</span><span>${esc(o['번호']||'')}</span><span class="raji-qty">${numFmt(o['생산수량']||0)}/${numFmt(o['계획수량']||0)}M</span><span class="badge ${o['상태']==='작업완료'?'st-done':'st-ing'}">${esc(woStatusLabel(o))}</span></button>`).join(''):'<div class="dash-sub" style="padding:12px 16px">출고 전 라지 작업지시가 없습니다.</div>'}</div>
+    <div class="raji-sec-row"><span class="raji-sec"><span class="raji-dot"></span>최근 출고 건 <span class="raji-note">최근 3건 · 스크롤해서 더 보기</span> <span class="raji-hint">행을 누르면 아래 입력·미리보기에 반영됩니다</span></span>
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div>
@@ -890,9 +895,9 @@ function draftFromItem(i){
   return d;
 }
 window.selectRajiItem=key=>{ const i=rajiItems().find(x=>x.key===key); if(!i) return; rajiSelectedKey=key; rajiDraft=draftFromItem(i); rajiSaved=!!i.record; rajiStep=1; render(); };
-window.selectTodayRaji=i=>{ const g=rajiTodayGroups()[i]; if(!g) return; rajiSelectedKey='today:'+g.key; const d=newRajiDraft();
-  d.규격=g.spec; d.작업지시번호=g.작업지시번호||''; d.생산량=g.hasQty?g.생산량:''; d.상태='생산중';
-  const rec=(rajiData.records||[]).find(x=>x['규격']===d.규격&&x['출고일']===today()&&(!d.작업지시번호||x['작업지시번호']===d.작업지시번호));
+window.selectRajiOrder=i=>{ const o=rajiOpenOrders()[i]; if(!o) return; rajiSelectedKey='open:'+o['번호']; const d=newRajiDraft();
+  d.규격=(o['제품']+' '+o['규격']).trim(); d.작업지시번호=o['번호']||''; d.생산량=o['생산수량']||''; d.상태=o['상태']==='작업완료'?'생산완료':'생산중';
+  const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===d.작업지시번호);
   rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; render(); };
 window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; render(); };
 function rajiDirty(){ rajiSaved=false; const el=document.getElementById('raji-save-state'); if(el) el.textContent='미저장'; }
