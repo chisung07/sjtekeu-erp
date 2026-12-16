@@ -432,7 +432,7 @@ window.submitAdjust=(e,category,row)=>{ e.preventDefault(); const b=formData(e.t
   optimisticSave(()=>api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,row,adjust:b.adjust}),keepCache:true}),null,['/api/inventory']);
   return false; };
 async function inspectionPage(){
-  const d=await api('/api/inspection'); d.rows=d.rows||[];
+  const d=await api('/api/inspection'); d.rows=[...(d.rows||[])].sort((a,b)=>String(b['날짜']).localeCompare(String(a['날짜']))||((a._sheetRow||0)-(b._sheetRow||0)));
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${esc(r['날짜'].slice(0,10))}</td><td>${esc(r['설비'])}</td><td>${esc(r['점검항목'])}</td><td><span class="badge">${esc(r['상태'])}</span></td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openInspForm(${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/inspection/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>설비점검</h2><div class="toolbar"><button class="primary" onclick="openInspForm()">+ 설비점검 입력</button>${searchBox('검색: 설비, 점검항목, 상태, 날짜 등')}</div>
