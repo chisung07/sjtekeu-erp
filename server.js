@@ -489,7 +489,14 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
       { range: `${m.tab}!${col(m.woCol)}${row}`, values: [[woNum]] },
     ] } });
     // 자재 규격이 바뀌었고 생산량이 있으면 BOM 차감을 옛 규격에서 되돌리고 새 규격에 적용
-    const qtyNow = bomQty(Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0);
+    const actualQty = Number(String(cur[m.qtyCol - 1] || '').replace(/,/g, '')) || 0;
+    const oldWo = cur[m.woCol - 1] || '';
+    const workOrders = [];
+    if (oldWo !== woNum && actualQty) {
+      if (oldWo) { const o = await adjustWorkOrderQty(req.session, oldWo, -actualQty).catch(() => null); if (o) workOrders.push(o); }
+      if (woNum) { const o = await adjustWorkOrderQty(req.session, woNum, actualQty).catch(() => null); if (o) workOrders.push(o); }
+    }
+    const qtyNow = bomQty(actualQty);
     if (qtyNow) {
       const oldObj = {}; headers.forEach((h, i) => oldObj[h] = cur[i] || '');
       const newObj = {}; headers.forEach((h, i) => newObj[h] = values[i] || '');
@@ -499,7 +506,7 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
         await bomLog(req.session, m.tab, row, newM, qtyNow, '수정으로 재차감');
       }
     }
-    res.json({ ok: true, row });
+    res.json({ ok: true, row, workOrders });
   } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
 app.get('/api/workdata', requireAuth, async (req, res) => {

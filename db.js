@@ -382,7 +382,20 @@ async function handleDbApi(req, res) {
       const data = { ...row.data };
       prodFields(m[1]).forEach(f => { if (f.name === '생산Lot') data[f.name] = ''; else if (!['생산량', '비고'].includes(f.name)) data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
       await updateRecord(row, data);
-      const qtyNow = bomQty(numVal(row.data['생산량']));
+      const oldWo = row.data['작업지시번호'] || '', newWo = data['작업지시번호'] || '';
+      const actualQty = numVal(row.data['생산량']);
+      const workOrders = [];
+      if (oldWo !== newWo && actualQty) {
+        if (oldWo) { const o = await adjustWorkOrderQty(oldWo, -actualQty); if (o) workOrders.push(o); }
+        if (newWo) { const o = await adjustWorkOrderQty(newWo, actualQty); if (o) workOrders.push(o); }
+      } else if (newWo && !actualQty) {
+        const woRow = await findWorkOrder(newWo);
+        if (woRow && !['작업완료','출고완료','보류'].includes(woRow.data['상태'])) {
+          await updateRecord(woRow, { ...woRow.data, 상태: '작업중' });
+          workOrders.push({ ...woRow.data, 상태: '작업중', 작업호기: (await workOrderMachines()).get(newWo) || [] });
+        }
+      }
+      const qtyNow = bomQty(actualQty);
       if (qtyNow) {
         const oldM = bomMaterials(m[1], row.data), newM = bomMaterials(m[1], data);
         if (JSON.stringify(oldM) !== JSON.stringify(newM)) {
@@ -390,7 +403,7 @@ async function handleDbApi(req, res) {
           await bomLog(m[1], row.sheet_row, newM, qtyNow, '수정으로 재차감');
         }
       }
-      return send(200, { ok: true, row: row.sheet_row });
+      return send(200, { ok: true, row: row.sheet_row, workOrders });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'DELETE') {
       const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
