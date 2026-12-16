@@ -282,11 +282,21 @@ function syncBlockHtml(){
   if(!syncInfo||!syncInfo.configured) return '';
   const conflicts=(syncInfo.conflicts||[]).length;
   return `<div class="side-sync">
+    <button onclick="openBackup()">백업·복구</button>
     <button onclick="runSync('both')" ${syncing?'disabled':''}>${syncing?'동기화 중…':'새로고침'}</button>
     ${conflicts?`<button class="side-sync-conflict" onclick="openSyncConflicts()">충돌 ${conflicts}건 해결</button>`:''}
     <div class="side-sync-time">${esc(syncTimeText())}</div>
   </div>`;
 }
+window.openBackup=async()=>{
+  const d=await api('/api/backup');
+  openModal(`<h3>백업·복구</h3><p style="color:#667085">DB 전체를 백업합니다. 복구는 지워진 행만 되살리고 현재 값은 덮지 않습니다.</p>
+  <button class="primary" onclick="createBackup()">지금 백업</button>
+  ${(d.backups||[]).map(x=>`<div class="sync-conflict">${new Date(x.createdAt).toLocaleString('ko-KR')} · ${esc(x.note||'')} · ${x.records}건 <button onclick="restoreBackup(${x.id})">복구</button></div>`).join('')||'<p>백업이 없습니다.</p>'}
+  <button type="button" onclick="closeModal()">닫기</button>`);
+};
+window.createBackup=async()=>{ await api('/api/backup',{method:'POST',body:JSON.stringify({note:'수동 백업'})}); openBackup(); };
+window.restoreBackup=async id=>{ const r=await api('/api/backup/'+id+'/restore',{method:'POST',body:'{}'}); apiCache.clear(); closeModal(); render(); alert('복구 완료: '+r.restored+'건'); };
 window.runSync=async direction=>{
   if(syncing) return;
   syncing=true; render();
