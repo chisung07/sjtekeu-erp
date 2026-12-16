@@ -326,3 +326,9 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
   .sidebar:not(.mobile-open)>.side-sync{display:none}
 }
 
+/* 현황판 최근 설비점검: 5줄만 보이고 나머지는 스크롤 */
+.insp-scroll{max-height:205px;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.insp-scroll::-webkit-scrollbar{width:10px}
+.insp-scroll::-webkit-scrollbar-thumb{background:#94a3b8;border-radius:5px;border:2px solid #fff}
+.insp-line{min-height:41px;display:flex;align-items:center;flex-wrap:wrap}
+

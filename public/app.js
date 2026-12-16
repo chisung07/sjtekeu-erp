@@ -355,8 +355,8 @@ async function dashboard(){
   <h3 class="dash-sec">오늘 생산 현황</h3>
   <div class="dash-grid3">${machines.map(card).join('')}</div>
   <div class="dash-grid2">${moveCard('입고',mi.rows,'in')}${moveCard('출고',mo.rows,'out')}</div>
-  <div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">최근 설비점검</h3><a href="#" onclick="go('insp');return false;" class="dash-link" style="margin:0">전체 보기 →</a></div>
-  ${insp.rows.length?insp.rows.slice(0,5).map(r=>`<div class="dash-line">${esc(r['날짜'].slice(0,10))}&nbsp;&nbsp;<b>${esc(r['설비'])}</b>&nbsp;&nbsp;${esc(r['점검항목'])}&nbsp;&nbsp;<span class="badge">${esc(r['상태'])}</span>${r['비고']?' · '+esc(r['비고']):''}</div>`).join(''):'<div class="dash-sub" style="margin-top:12px">설비점검 기록이 없습니다.</div>'}
+  <div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">최근 설비점검 <span class="dash-sub">(12개월)</span></h3><a href="#" onclick="go('insp');return false;" class="dash-link" style="margin:0">전체 보기 →</a></div>
+  ${(()=>{ const end=new Date(base+'T00:00:00Z'); const start=new Date(end); start.setUTCFullYear(start.getUTCFullYear()-1); const rows=insp.rows.filter(r=>{ const d=String(r['날짜']||'').slice(0,10); const t=Date.parse(d+'T00:00:00Z'); return Number.isFinite(t)&&t>=start.getTime()&&t<=end.getTime(); }).sort((a,b)=>String(b['날짜']).localeCompare(String(a['날짜']))||(b._sheetRow||0)-(a._sheetRow||0)); return rows.length?`<div class="insp-scroll">${rows.map(r=>`<div class="dash-line insp-line">${esc(String(r['날짜']).slice(0,10))}&nbsp;&nbsp;<b>${esc(r['설비'])}</b>&nbsp;&nbsp;${esc(r['점검항목'])}&nbsp;&nbsp;<span class="badge">${esc(r['상태'])}</span>${r['비고']?' · '+esc(r['비고']):''}</div>`).join('')}</div>`:'<div class="dash-sub" style="margin-top:12px">최근 12개월 설비점검 기록이 없습니다.</div>'; })()}
   </div>`;
 }
 window.state=state;
