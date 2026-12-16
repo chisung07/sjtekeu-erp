@@ -548,7 +548,6 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/workdata' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
-      await ensureTodayWorkdata(req.query.machine);
       return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub) });
     }
     if (p === '/api/workdata' && method === 'POST') {
