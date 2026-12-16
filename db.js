@@ -161,11 +161,12 @@ async function insertTop(dataset, data) {
     return r.rows[0];
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
-function workdataFromProduction(machine, data) {
+function workdataFromProduction(machine, data, prodId) {
   const out = { 날짜: data['날짜'] || '', 거래처: data['거래처'] || '', 품목: data['품목'] || '', 규격: data['규격'] || '' };
   MACHINES[machine].workFields.forEach(f => out[f] = '');
   out['비고'] = '';
   out['작업지시번호'] = data['작업지시번호'] || '';
+  if (prodId) out._prodId = prodId;
   return out;
 }
 async function ensureTodayWorkdata(machine) {
@@ -388,7 +389,7 @@ async function handleDbApi(req, res) {
       const sameKey = d => String(d['날짜'] || '').slice(0, 10) === String(data['날짜'] || '').slice(0, 10) && d['거래처'] === data['거래처'] && String(d['품목'] || '').replace(/\(1차\)$/, '') === String(data['품목'] || '').replace(/\(1차\)$/, '') && d['규격'] === data['규격'];
       const prodCount = (await listRecords('prod' + b.machine)).filter(r => sameKey(r.data)).length;
       const workCount = (await listRecords('work' + b.machine)).filter(r => sameKey(r.data)).length;
-      if (workCount < prodCount) await insertTop('work' + b.machine, workdataFromProduction(b.machine, data));
+      if (workCount < prodCount) await insertTop('work' + b.machine, workdataFromProduction(b.machine, data, row.id));
       let workOrder = null;
       if (data['작업지시번호']) {
         const woRow = await findWorkOrder(data['작업지시번호']);
@@ -464,6 +465,14 @@ async function handleDbApi(req, res) {
       const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       const qty = numVal(row.data['생산량']);
       await deleteRecord(row);
+      const workRows = await listRecords('work' + m[1]);
+      const normItem = v => String(v || '').replace(/\(1차\)$/, '');
+      const linked = workRows.find(r => r.data._prodId === row.id)
+        || workRows.find(r => String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10)
+          && r.data['거래처'] === row.data['거래처'] && normItem(r.data['품목']) === normItem(row.data['품목'])
+          && r.data['규격'] === row.data['규격']
+          && (!row.data['작업지시번호'] || !r.data['작업지시번호'] || r.data['작업지시번호'] === row.data['작업지시번호']));
+      if (linked) await deleteRecord(linked);
       if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
       if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
       return send(200, { ok: true });
