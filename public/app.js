@@ -378,7 +378,7 @@ async function machinePage(){
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
-  <div class="card table-wrap"><table><thead><tr><th>작업지시번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>작업번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
   <p>최근 100건만 표시합니다. 검색하면 최근 500건에서 찾습니다.</p></div>`;
 }
@@ -388,7 +388,7 @@ async function workPage(m){
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td><input class="work-inline" value="${esc(r[f])}" aria-label="${f}" style="width:92px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveWorkField('${m}',${r._sheetRow},'${f}',this.value);focusNextWorkInput(this);}" onblur="saveWorkField('${m}',${r._sheetRow},'${f}',this.value)"></td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
-  <div class="card table-wrap"><table><thead><tr><th>작업지시번호</th><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function movementsPage(type){
@@ -397,7 +397,7 @@ async function movementsPage(type){
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${type==='out'?`<td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>`:''}<td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
-  <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업지시번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function inventoryPage(){
@@ -738,7 +738,7 @@ async function workOrderPage(){
   ${['전체','대기','작업중','작업완료','출고완료','보류'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}
   ${searchBox('검색: 번호, 거래처, 제품, 규격 등')}</div>
   <p style="color:#667085">작업지시를 누르면 호기를 골라 생산 입력을 시작합니다.</p>
-  <div class="card table-wrap"><table><thead><tr><th>번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
+  <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 window.openWoForm=row=>{
@@ -799,7 +799,7 @@ function woSelectHtml(current, mode){
   let opts=workOrders.filter(o=>mode==='out' ? o['상태']!=='출고완료' : !['작업완료','출고완료','보류'].includes(o['상태']));
   if(mode==='out') opts.sort((a,b)=>(b['상태']==='작업완료')-(a['상태']==='작업완료'));
   if(current && !opts.find(o=>o['번호']===current)){ const cur=workOrders.find(o=>o['번호']===current); if(cur) opts=[cur,...opts]; }
-  return `<label>작업지시</label><select name="작업지시번호" id="wo-select"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
+  return `<label>작업번호</label><select name="작업지시번호" id="wo-select"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
 }
 // 입력 팝업 자재 재고 표시 (3,000M 미만 재고 부족)
 function stockLine(cat,spec){
