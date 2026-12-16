@@ -604,7 +604,9 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   closeModal(); render();
   optimisticSave(()=>row?api(`/api/production/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
-                       :api('/api/production',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/production','/api/workorders']);
+                       :api('/api/production',{method:'POST',body:JSON.stringify(b),keepCache:true}),
+    r=>{ (r.workOrders||[]).forEach(updated=>{ const o=workOrders.find(x=>x['번호']===updated['번호']); if(o) Object.assign(o,updated); }); if((r.workOrders||[]).length) syncWoCache(); },
+    ['/api/production','/api/workorders']);
   return false; };
 window.saveQty=(m,row)=>{ const v=document.getElementById('qty-'+row).value;
   if(curRows[row]) curRows[row]['생산량']=v;
