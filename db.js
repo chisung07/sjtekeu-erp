@@ -121,7 +121,7 @@ DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: [
 DATASETS.bom = { table: 'bom_deductions', tab: 'BOM차감', firstRow: 2, headers: ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'], fields: F(['날짜','설비','작업일보행','자재구분','규격','차감량','비고']), keyField: '날짜' };
 DATASETS.raji = { table: 'raji_records', tab: '성적서', firstRow: 2, headers: ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'],
   fields: F(['id','출고일','규격','작업지시번호','상태','생산량','lotRanges','defects','measures','체크리스트작성','성적서작성','수정일']), keyField: 'id', raji: true };
-const LIST_NAMES = ['거래처','품목','제품규격','알루미늄거래처','유리섬유거래처','필름거래처','필름2거래처','알루미늄규격','유리섬유규격','필름규격','필름2규격'];
+const LIST_NAMES = ['거래처','품목','제품규격','알루미늄거래처','유리섬유거래처','필름거래처','필름2거래처','알루미늄규격','유리섬유규격','필름규격','필름2규격','설비'];
 const CATEGORY_FALLBACK = {
   in: { categories: ['알루미늄','유리섬유','필름','알루미늄2','필름2','기타','기타2'], specs: {} },
   out: { categories: ['612#ALGCPE','612#ALGC','611#ALGC','ALPE','118#1220','118#1020','612#ALGC(무광)','ALPE+장섬유','612-10(H/T)','618-10','430#SRC','양면테이프','기타','140#PVC/ORG','309#ALGC','알루미늄','AAF(HT)Tape','612-10(A/C)수성','612#A/F Tape','126#','DKGF001DGLASS(벽산)','Glass tape','132#H','유리섬유','612#ALGCPE(무광)','SAMPLE','612#A/Ftape(난연)','75*50','ALGCAL','T132','612#A/FTape(난연)','612#ALGC(SJ작업용)','필름','DKH-527','ALGCAL+양면테이프','세라믹포(ceramic texttile)','부직포+양면테이프'], specs: {} },
@@ -282,13 +282,13 @@ async function handleDbApi(req, res) {
     await ensureSchema();
     if (p === '/api/lists' && method === 'GET') {
       const doc = await getDoc('master_lists', 'lists', 'lists');
-      return send(200, { ok: true, source: 'db', lists: doc ? doc.data.lists : Object.fromEntries(LIST_NAMES.map(n => [n, []])) });
+      const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
     }
     if (p === '/api/lists' && (method === 'POST' || method === 'DELETE')) {
       if (!LIST_NAMES.includes(b.category) || !String(b.value || '').trim()) return send(400, { ok: false, error: '구분과 항목을 입력하세요.' });
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? doc.data.lists : Object.fromEntries(LIST_NAMES.map(n => [n, []]));
-      const value = String(b.value).trim(), arr = lists[b.category] || [];
+      const value = String(b.value).trim(), arr = lists[b.category] || (b.category === '설비' ? ['2호기','3호기','5호기'] : []);
       if (method === 'POST') { if (arr.includes(value)) return send(400, { ok: false, error: '이미 있는 항목입니다.' }); arr.push(value); }
       else { if (!arr.includes(value)) return send(404, { ok: false, error: '항목을 찾지 못했습니다.' }); lists[b.category] = arr.filter(v => v !== value); }
       if (method === 'POST') lists[b.category] = arr;
@@ -755,6 +755,7 @@ async function pushDataset(sheets, name, ds) {
 function parseListsSheet(values) {
   const lists = Object.fromEntries(LIST_NAMES.map(n => [n, []]));
   (values || []).slice(1).forEach(r => r.forEach((v, i) => { if (v && String(v).trim() && LIST_NAMES[i]) lists[LIST_NAMES[i]].push(String(v).trim()); }));
+  if (String((values && values[0] && values[0][11]) || '').trim() !== '설비') lists['설비'] = ['2호기','3호기','5호기'];
   return { lists };
 }
 function parseCategorySheet(values) {
@@ -804,7 +805,7 @@ async function pushDoc(sheets, doc) {
   await ensureSheetTab(sheets, doc.tab, null);
   let values;
   if (doc.name === 'lists') {
-    const lists = dbDoc.data.lists || {};
+    const lists = { ...(dbDoc.data.lists || {}) }; if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기'];
     const max = Math.max(0, ...LIST_NAMES.map(n => (lists[n] || []).length));
     values = [LIST_NAMES.map(n => n)];
     for (let i = 0; i < max; i++) values.push(LIST_NAMES.map(n => (lists[n] || [])[i] || ''));

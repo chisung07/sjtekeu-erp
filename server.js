@@ -326,9 +326,10 @@ const MACHINES = {
   '3': { tab: '3호기', firstRow: 4, ncols: 22, woCol: 23, qtyCol: 15, noteCol: 16, workTab: '3호기데이터', workFirstRow: 3, workCols: 10, workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
 };
 function parseLists(values) {
-  const names = ['거래처', '품목', '제품규격', '알루미늄거래처', '유리섬유거래처', '필름거래처', '필름2거래처', '알루미늄규격', '유리섬유규격', '필름규격', '필름2규격'];
+  const names = ['거래처', '품목', '제품규격', '알루미늄거래처', '유리섬유거래처', '필름거래처', '필름2거래처', '알루미늄규격', '유리섬유규격', '필름규격', '필름2규격', '설비'];
   const out = {}; names.forEach((n, i) => out[n] = []);
   (values || []).slice(1).forEach(r => r.forEach((v, i) => { if (v && String(v).trim() && names[i]) out[names[i]].push(String(v).trim()); }));
+  if (String((values && values[0] && values[0][11]) || '').trim() !== '설비') out['설비'] = ['2호기','3호기','5호기'];
   return out;
 }
 app.get('/api/lists', requireAuth, async (req, res) => {
@@ -342,14 +343,20 @@ function prodHeaders(m) {
     : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
 }
 // 기준정보(입력목록) 추가·삭제 - ERP 기준정보 화면에서 시트 입력목록 탭을 직접 수정
-const LIST_COLS = { '거래처':1,'품목':2,'제품규격':3,'알루미늄거래처':4,'유리섬유거래처':5,'필름거래처':6,'필름2거래처':7,'알루미늄규격':8,'유리섬유규격':9,'필름규격':10,'필름2규격':11 };
+const LIST_COLS = { '거래처':1,'품목':2,'제품규격':3,'알루미늄거래처':4,'유리섬유거래처':5,'필름거래처':6,'필름2거래처':7,'알루미늄규격':8,'유리섬유규격':9,'필름규격':10,'필름2규격':11,'설비':12 };
 app.post('/api/lists', requireAuth, async (req, res) => {
   const colIdx = LIST_COLS[req.body.category], value = String(req.body.value || '').trim();
   if (!colIdx || !value) return res.status(400).json({ ok: false, error: '구분과 항목을 입력하세요.' });
   try {
     const letter = col(colIdx);
     const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`, { fresh: true });
-    if (v.some(r => String(r[0] || '').trim() === value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
+    const existing = v.map(r => String(r[0] || '').trim()).filter(Boolean);
+    if (req.body.category === '설비' && !existing.length && ['2호기','3호기','5호기'].includes(value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
+    if (existing.includes(value)) return res.status(400).json({ ok: false, error: '이미 있는 항목입니다.' });
+    if (req.body.category === '설비' && !existing.length) {
+      await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}1:${letter}5`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['설비'],['2호기'],['3호기'],['5호기'],[value]] } });
+      return res.json({ ok: true, row: 5 });
+    }
     let row = v.findIndex(r => !String(r[0] || '').trim());
     row = row === -1 ? v.length + 2 : row + 2;
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[value]] } });
@@ -362,6 +369,11 @@ app.delete('/api/lists', requireAuth, async (req, res) => {
   try {
     const letter = col(colIdx);
     const v = await readRange(req.session, `입력목록!${letter}2:${letter}200`, { fresh: true });
+    if (req.body.category === '설비' && !v.some(r => String(r[0] || '').trim()) && ['2호기','3호기','5호기'].includes(value)) {
+      const rest = ['2호기','3호기','5호기'].filter(x => x !== value);
+      await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}1:${letter}3`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['설비'],[rest[0] || ''],[rest[1] || '']] } });
+      return res.json({ ok: true });
+    }
     const idx = v.findIndex(r => String(r[0] || '').trim() === value);
     if (idx === -1) return res.status(404).json({ ok: false, error: '항목을 찾지 못했습니다.' });
     await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `입력목록!${letter}${idx + 2}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [['']] } });
