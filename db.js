@@ -51,7 +51,8 @@ async function ensureSchema() {
         + `CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
         CREATE TABLE IF NOT EXISTS sync_snapshots (dataset TEXT NOT NULL, record_id TEXT NOT NULL, sheet_tab TEXT, sheet_row INTEGER, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (dataset, record_id));
         CREATE TABLE IF NOT EXISTS sync_conflicts (id BIGSERIAL PRIMARY KEY, dataset TEXT NOT NULL, record_id TEXT NOT NULL, db_data JSONB, sheet_data JSONB, snapshot_data JSONB, status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), resolved_at TIMESTAMPTZ);
-        CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, last_login_at TIMESTAMPTZ);`;
+        CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, last_login_at TIMESTAMPTZ);
+        CREATE TABLE IF NOT EXISTS backups (id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), note TEXT, payload JSONB NOT NULL);`;
       await q(ddl);
       return true;
     })().catch(e => { schemaPromise = null; throw e; });
@@ -330,8 +331,41 @@ async function inventoryItems() {
 async function handleDbApi(req, res) {
   const p = req.path.startsWith('/api/') ? req.path : '/api' + req.path, method = req.method, b = req.body || {};
   const send = (code, obj) => res.status(code).json(obj);
+  let m;
   try {
     await ensureSchema();
+    if (p === '/api/backup' && method === 'GET') {
+      const r = await q(`SELECT id, created_at, note, jsonb_array_length(payload->'records') AS records FROM backups ORDER BY id DESC LIMIT 30`);
+      return send(200, { ok: true, backups: r.rows.map(x => ({ id: Number(x.id), createdAt: x.created_at, note: x.note, records: x.records })) });
+    }
+    if (p === '/api/backup' && method === 'POST') {
+      const records = [];
+      for (const t of RECORD_TABLES) {
+        const r = await q(`SELECT * FROM ${t}`);
+        r.rows.forEach(row => records.push({ table: t, ...row }));
+      }
+      const ins = await q(`INSERT INTO backups(note, payload) VALUES($1,$2) RETURNING id, created_at`, [b.note || '수동 백업', JSON.stringify({ records })]);
+      return send(200, { ok: true, id: Number(ins.rows[0].id), createdAt: ins.rows[0].created_at, records: records.length });
+    }
+    if ((m = p.match(/^\/api\/backup\/(\d+)\/restore$/)) && method === 'POST') {
+      const r = await q(`SELECT payload FROM backups WHERE id=$1`, [m[1]]);
+      if (!r.rows[0]) return send(404, { ok: false, error: '백업을 찾지 못했습니다.' });
+      let restored = 0;
+      for (const rec of r.rows[0].payload.records || []) {
+        if (!RECORD_TABLES.includes(rec.table) || rec.deleted_at) continue;
+        const cur = await q(`SELECT deleted_at FROM ${rec.table} WHERE id=$1`, [rec.id]);
+        if (!cur.rows[0]) {
+          await q(`INSERT INTO ${rec.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data,version,deleted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)`,
+            [rec.id, rec.dataset, rec.machine, rec.record_type, rec.sheet_tab, rec.sheet_row, JSON.stringify(rec.data), rec.version || 1]);
+          restored++;
+        } else if (cur.rows[0].deleted_at) {
+          await q(`UPDATE ${rec.table} SET data=$2, sheet_row=$3, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`,
+            [rec.id, JSON.stringify(rec.data), rec.sheet_row]);
+          restored++;
+        }
+      }
+      return send(200, { ok: true, restored });
+    }
     if (p === '/api/lists' && method === 'GET') {
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
@@ -386,7 +420,6 @@ async function handleDbApi(req, res) {
       await putDoc('categories', 'cat_' + key, 'cat_' + key, data, key === 'in' ? '입고구분' : '출고구분');
       return send(200, { ok: true, [key]: data });
     }
-    let m;
     if (p === '/api/production' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
       const limit = Math.min(2000, Math.max(10, Number(req.query.limit) || 2000));
