@@ -734,7 +734,7 @@ window.confirmDeleteRow=path=>{
   if(path.startsWith('/api/workorders')){ workOrders=workOrders.filter(o=>o._sheetRow!==row); shiftRows(workOrders,row+1,-1); syncWoCache(); }
   else if(cacheKey) patchCachePrefix(cacheKey,v=>{ v.rows=(v.rows||[]).filter(r=>r._sheetRow!==row); shiftRows(v.rows,row+1,-1); });
   render();
-  optimisticSave(()=>api(path,{method:'DELETE',keepCache:true}),null,[path.split('/').slice(0,3).join('/'),'/api/workorders']);
+  optimisticSave(()=>api(path+(target&&target._id?('?id='+encodeURIComponent(target._id)):''),{method:'DELETE',keepCache:true}),null,[path.split('/').slice(0,3).join('/'),'/api/workorders']);
 };
 
 // ---- 작업지시 ----
