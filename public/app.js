@@ -711,7 +711,10 @@ window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(
 window.copyProd=(m,row)=>openProdForm(m,row,true);
 window.copyMove=(t,row)=>openMoveForm(t,row,true);
 window.deleteRow=path=>{
-  if(!confirm('이 기록을 삭제할까요? 시트에서도 지워집니다.')) return;
+  openModal(`<h3>기록 삭제</h3><p>이 기록을 삭제할까요? 시트에서도 지워집니다.</p><button class="danger" onclick="confirmDeleteRow('${path}')">삭제</button> <button type="button" onclick="closeModal()">취소</button>`);
+};
+window.confirmDeleteRow=path=>{
+  closeModal();
   const row=Number(path.split('/').pop());
   const cacheKey=path.startsWith('/api/workorders')?'/api/workorders'
     :path.startsWith('/api/production')?`/api/production?machine=${path.split('/')[3]}`
