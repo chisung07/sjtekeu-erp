@@ -351,4 +351,7 @@ body.dark .cat-spec-count{background:#1e242e}
 @media(max-width:640px){
   .sidebar>button.side-subitem{min-height:52px;padding:6px 2px;font-size:12px}
 }
+.side-chevron{margin-left:auto;font-size:20px;line-height:1;transition:transform .15s ease}
+.side-chevron.open{transform:rotate(90deg)}
+@media(max-width:900px){.side-chevron{margin-left:0}}
 
