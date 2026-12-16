@@ -893,7 +893,7 @@ async function rajiPage(){
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div>
-    <div class="raji-sec"><span class="raji-dot"></span>작성된 성적서 <span class="raji-note">스크롤해서 지난 성적서 보기 · 출고월로 검색</span></div>
+    <div class="raji-sec"><span class="raji-dot"></span>작성된 성적서 <span class="raji-note">최근 한 달 · 출고월로 검색</span></div>
     <div class="raji-list" id="raji-saved-list">${rajiSavedListHtml()}</div>
   </div>
   <div class="tabs"><button class="${rajiStep===1?'active':''}" onclick="rajiStep=1;persistRajiDraft();render()">체크리스트</button>
@@ -915,6 +915,7 @@ function rajiListHtml(){
 function rajiSavedListHtml(){
   let records=[...(rajiData.records||[])].sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
   if(rajiMonth) records=records.filter(r=>String(r['출고일']).slice(0,7)===rajiMonth);
+  else { const from=new Date(); from.setMonth(from.getMonth()-1); const fromStr=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(from); records=records.filter(r=>String(r['출고일']).slice(0,10)>=fromStr); }
   if(!records.length) return '<div class="dash-sub">작성된 성적서가 없습니다.</div>';
   const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
   return records.map(r=>`<button class="raji-row raji-ship ${rajiSelectedKey==='rec:'+r.id?'selected':''}" onclick="selectRajiItem('rec:${esc(r.id)}')">
