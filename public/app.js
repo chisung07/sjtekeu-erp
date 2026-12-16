@@ -330,20 +330,38 @@ window.resolveSyncConflict=async(id,choice)=>{
 window.toggleMobileMenu=()=>{ state.mobileMenuOpen=!state.mobileMenuOpen; const side=document.querySelector('.sidebar'); if(side) side.classList.toggle('mobile-open',state.mobileMenuOpen); const btn=document.querySelector('.mobile-menu-btn'); if(btn){ btn.setAttribute('aria-expanded',state.mobileMenuOpen?'true':'false'); btn.lastChild.textContent=state.mobileMenuOpen?'닫기':'메뉴'; } };
 function go(p){ state.mobileMenuOpen=false; if(p==='master'){ state.page='master'; } else if(p==='master-categories'||p==='master-lists'){ state.page='master'; state.masterTab=p==='master-lists'?'lists':'categories'; } else state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
 window.go=go;
-async function render(){
-  const app=$('#app'); app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;
-  const main=$('#main');
+async function render(keep){
+  const app=$('#app');
+  const pageAtStart=state.page;
+  const scrollY=keep?window.scrollY:0, mainScroll=keep?($('#main')?.scrollTop||0):0;
+  if(!keep) app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;
+  let html='';
   try{
-    if(state.page==='dashboard'){ main.innerHTML=await dashboard(); }
-    else if(['2','5','3'].includes(state.page)){ main.innerHTML=await machinePage(); }
-    else if(state.page==='in'||state.page==='out'){ main.innerHTML=await movementsPage(state.page); }
-    else if(state.page==='inv'){ main.innerHTML=await inventoryPage(); }
-    else if(state.page==='insp'){ main.innerHTML=await inspectionPage(); }
-    else if(state.page==='wo'){ main.innerHTML=await workOrderPage(); }
-    else if(state.page==='raji'){ main.innerHTML=await rajiPage(); }
-    else if(state.page==='master'){ main.innerHTML=masterPage(); }
-  }catch(e){ main.innerHTML=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
+    if(state.page==='dashboard'){ html=await dashboard(); }
+    else if(['2','5','3'].includes(state.page)){ html=await machinePage(); }
+    else if(state.page==='in'||state.page==='out'){ html=await movementsPage(state.page); }
+    else if(state.page==='inv'){ html=await inventoryPage(); }
+    else if(state.page==='insp'){ html=await inspectionPage(); }
+    else if(state.page==='wo'){ html=await workOrderPage(); }
+    else if(state.page==='raji'){ html=await rajiPage(); }
+    else if(state.page==='master'){ html=masterPage(); }
+  }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
+  if(keep&&state.page!==pageAtStart) return;
+  app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main">${html}</main></div>`;
+  if(keep){ window.scrollTo(0,scrollY); const main=$('#main'); if(main) main.scrollTop=mainScroll; }
 }
+// 다른 직원이 입력한 내용도 오래된 화면으로 보이지 않게, 입력 중이 아닐 때만 30초마다 조용히 새로 불러온다.
+let autoRefreshing=false;
+setInterval(async ()=>{
+  if(autoRefreshing||document.hidden||pendingSaves||syncing||!me||!me.loggedIn) return;
+  if(['raji','master'].includes(state.page)) return;
+  if($('#modal')?.innerHTML) return;
+  const ae=document.activeElement;
+  if(ae&&['INPUT','TEXTAREA','SELECT'].includes(ae.tagName)) return;
+  if($('#search')?.value) return;
+  ['/api/production','/api/workdata','/api/workorders','/api/movements','/api/inventory','/api/inspection'].forEach(p=>invalidateApiCache(p));
+  autoRefreshing=true; try{ await render(true); }finally{ autoRefreshing=false; }
+},30000);
 async function dashboard(){
   const base = state.baseDate || today();
   const month = base.slice(0,7);
