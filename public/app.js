@@ -376,7 +376,7 @@ async function machinePage(){
   const d=await api(`/api/production?machine=${m}&limit=500`);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const spec=c.endsWith('Lot')?r[c.replace(/Lot$/,'규격')]:''; const stage=c==='품목'&&m!=='3'?(String(r['품목']||'').includes('(1차)')?'1차':String(r['알루미늄거래처']||'').trim()==='1차'?'2차':''):''; return `<td>${esc(r[c])}${stage?` <span class="badge st-hold">${stage}</span>`:''}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
@@ -557,6 +557,7 @@ window.openProdForm=(m,row,copy,preset)=>{
   <div class="wo-ref" id="wo-ref"></div>
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
+  ${m!=='3'?`<label>공정</label><select name="공정"><option value="" ${!String(r['품목']||'').includes('(1차)')&&String(r['알루미늄거래처']||'').trim()!=='1차'?'selected':''}>일반 (한 번에 작업)</option><option value="1차" ${String(r['품목']||'').includes('(1차)')?'selected':''}>1차 (알루미늄+유리섬유)</option><option value="2차" ${String(r['알루미늄거래처']||'').trim()==='1차'?'selected':''}>2차 (필름만 추가)</option></select>`:''}
   ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처', r['알루미늄거래처'])}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격', r['알루미늄규격'])}<div class="stock-line" id="stock-알루미늄규격"></div><label>알루미늄 Lot</label><input name="알루미늄Lot" value="${esc(r['알루미늄Lot'])}">
   ${dl('유리섬유거래처', L['유리섬유거래처']||[], '유리섬유 거래처', r['유리섬유거래처'])}${dl('유리섬유규격', L['유리섬유규격']||[], '유리섬유 규격', r['유리섬유규격'])}<div class="stock-line" id="stock-유리섬유규격"></div><label>유리섬유 Lot</label><input name="유리섬유Lot" value="${esc(r['유리섬유Lot'])}">
   ${dl(filmName+'거래처', L['필름거래처']||[], filmName+' 거래처', r[filmName+'거래처'])}${dl(filmName+'규격', L['필름규격']||[], filmName+' 규격', r[filmName+'규격'])}<div class="stock-line" id="stock-${filmName}규격"></div><label>${filmName} Lot</label><input name="${filmName}Lot" value="${esc(r[filmName+'Lot'])}">
@@ -566,15 +567,20 @@ window.openProdForm=(m,row,copy,preset)=>{
   const form=document.querySelector('#modal form');
   const applyRecipe=()=>{
     const item=form.querySelector('[name="품목"]').value.trim(), spec=form.querySelector('[name="규격"]').value.trim();
-    const rec=recipes.find(r=>r['품목']===item && r['제품규격']===spec);
-    if(!rec) return;
-    const set=(name,val)=>{ const el=form.querySelector(`[name="${name}"]`); if(el && val) el.value=val; };
-    set('알루미늄규격', rec['알루미늄규격']); set('유리섬유규격', rec['유리섬유규격']);
-    set('필름규격', rec['필름규격']); set('필름1규격', rec['필름규격']);
+    const stage=form.querySelector('[name="공정"]')?.value||'';
+    const base=item.replace(/\(1차\)$/,'');
+    const rec=recipes.find(r=>r['품목']===item && r['제품규격']===spec)
+      ||recipes.find(r=>r['품목']===base+'(1차)' && r['제품규격']===spec)
+      ||recipes.find(r=>r['품목']===base && r['제품규격']===spec);
+    const set=(name,val)=>{ const el=form.querySelector(`[name="${name}"]`); if(el) el.value=val||''; };
+    if(stage==='1차'){ if(rec){ set('알루미늄규격',rec['알루미늄규격']); set('유리섬유규격',rec['유리섬유규격']); } set('필름규격',''); set('필름1규격',''); }
+    else if(stage==='2차'){ set('알루미늄규격',''); set('유리섬유규격',''); if(rec){ set('필름규격',rec['필름규격']); set('필름1규격',rec['필름규격']); } }
+    else if(rec){ set('알루미늄규격',rec['알루미늄규격']); set('유리섬유규격',rec['유리섬유규격']); set('필름규격',rec['필름규격']); set('필름1규격',rec['필름규격']); }
     refreshStockLines(form);
   };
   form.querySelector('[name="품목"]').addEventListener('change', applyRecipe);
   form.querySelector('[name="규격"]').addEventListener('change', applyRecipe);
+  form.querySelector('[name="공정"]')?.addEventListener('change', applyRecipe);
   const woSel=form.querySelector('#wo-select');
   const showWoRef=o=>{
     const el=form.querySelector('#wo-ref'); if(!el) return;
@@ -598,11 +604,17 @@ window.openProdForm=(m,row,copy,preset)=>{
   refreshStockLines(form);
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
-  const rec=recipes.find(r=>r['품목']===b['품목'] && r['제품규격']===b['규격']);
+  const stage=m==='3'?'':(b['공정']||''); delete b['공정'];
+  if(stage==='1차'){ if(!b['품목'].includes('(1차)')) b['품목']+='(1차)'; b['필름규격']=''; b['필름1규격']=''; }
+  if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; b['알루미늄규격']=''; b['유리섬유규격']=''; }
+  const baseItem=b['품목'].replace(/\(1차\)$/,'');
+  const rec=recipes.find(r=>r['품목']===b['품목'] && r['제품규격']===b['규격'])
+    ||recipes.find(r=>r['품목']===baseItem+'(1차)' && r['제품규격']===b['규격'])
+    ||recipes.find(r=>r['품목']===baseItem && r['제품규격']===b['규격']);
   if(rec && !row){
     const film=b['필름규격']||b['필름1규격']||'';
     const diff=[['알루미늄',rec['알루미늄규격'],b['알루미늄규격']],['유리섬유',rec['유리섬유규격'],b['유리섬유규격']],['필름',rec['필름규격'],film]]
-      .filter(([,a,c])=>a && a!==c).map(([n,a,c])=>`${n}: 평소 ${a} → 입력 ${c||'(빈칸)'}`);
+      .filter(([n,a,c])=>a && a!==c && !(stage==='1차'&&n==='필름') && !(stage==='2차'&&n!=='필름')).map(([n,a,c])=>`${n}: 평소 ${a} → 입력 ${c||'(빈칸)'}`);
     if(diff.length && !confirm('평소와 다른 규격입니다.\n'+diff.join('\n')+'\n\n이대로 저장할까요?')) return false;
   }
   const firstRow=m==='2'?5:4, cacheKey=`/api/production?machine=${m}`;
