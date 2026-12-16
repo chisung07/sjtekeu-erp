@@ -463,15 +463,55 @@ function masterPage(){
     <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
   const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}</td><td>${esc(r['유리섬유규격'])}</td><td>${esc(r['필름규격'])}</td></tr>`).join('');
-  const catCard=(title,data)=>`<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${(data.categories||[]).length}개</span></div>
-    <div class="chips">${(data.categories||[]).map(v=>`<span class="chip">${esc(v)}</span>`).join('')}</div>
-    <p class="dash-sub">추가·삭제는 작업일보 시트의 ${title} 탭에서 하세요.</p></div>`;
-  return `<h2>기준정보</h2><div class="master-grid" style="margin-bottom:16px">${catCard('입고구분',categories.in)}${catCard('출고구분',categories.out)}</div><p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2 거래처·규격은 알루미늄 목록을 함께 씁니다.</p>
+  const catCard=(title,key,data)=>`<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${(data.categories||[]).length}개</span></div>
+    <div class="chips">${(data.categories||[]).map(v=>`<span class="chip cat-chip" title="규격 보기·수정" onclick="openCategorySpecs('${key}','${esc(v).replace(/'/g,"\\'")}')">${esc(v)}<span class="cat-spec-count">${((data.specs||{})[v]||[]).length}</span><button class="chip-x" title="구분 삭제" onclick="event.stopPropagation();deleteCategory('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
+    <div class="master-add"><input id="add-cat-${key}" placeholder="새 ${title} 입력" onkeydown="if(event.key==='Enter')addCategory('${key}')"><button onclick="addCategory('${key}')">추가</button></div>
+    <p class="dash-sub">구분을 누르면 규격을 추가·삭제할 수 있습니다.</p></div>`;
+  return `<h2>기준정보</h2><div class="master-grid" style="margin-bottom:16px">${catCard('입고구분','in',categories.in)}${catCard('출고구분','out',categories.out)}</div><p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2 거래처·규격은 알루미늄 목록을 함께 씁니다.</p>
   <div class="master-grid">${secs.map(card).join('')}</div>
   <h3 style="margin-top:28px">자재 레시피 (품목+제품규격 기준 자동 채우기)</h3>
   <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피 추가·수정·삭제는 작업일보 시트의 레시피 탭에서 하세요.</p>
   <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th></tr></thead><tbody>${recipeRows||'<tr><td>레시피가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
+function syncCategoryCache(){ patchCache('/api/categories',v=>{ v.in=categories.in; v.out=categories.out; }); }
+window.addCategory=key=>{
+  const input=document.getElementById('add-cat-'+key), value=input.value.trim();
+  if(!value){ alert('새 구분을 입력하세요.'); return; }
+  const data=categories[key]||{categories:[],specs:{}};
+  if((data.categories||[]).includes(value)){ alert('이미 있는 구분입니다.'); return; }
+  data.categories=[...(data.categories||[]),value]; data.specs={...(data.specs||{}),[value]:(data.specs||{})[value]||[]}; categories[key]=data;
+  syncCategoryCache(); render();
+  optimisticSave(()=>api('/api/categories',{method:'POST',body:JSON.stringify({type:key,category:value}),keepCache:true}),null,['/api/categories']);
+};
+window.deleteCategory=(key,value)=>{
+  const specs=((categories[key]||{}).specs||{})[value]||[];
+  if(!confirm(value+' 구분을 삭제할까요?'+(specs.length?`\n규격 ${specs.length}개도 함께 삭제됩니다. 기존 입출고 기록은 지워지지 않습니다.`:''))) return;
+  const data=categories[key]; data.categories=(data.categories||[]).filter(v=>v!==value); if(data.specs) delete data.specs[value];
+  syncCategoryCache(); render();
+  optimisticSave(()=>api('/api/categories',{method:'DELETE',body:JSON.stringify({type:key,category:value}),keepCache:true}),null,['/api/categories']);
+};
+window.openCategorySpecs=(key,value)=>{
+  const data=categories[key]||{categories:[],specs:{}}; const specs=(data.specs||{})[value]||[];
+  openModal(`<h3>${key==='in'?'입고':'출고'}구분 · ${esc(value)}</h3>
+  <p style="color:#667085">이 구분을 고르면 아래 규격이 드롭다운에 나옵니다.</p>
+  <div class="chips">${specs.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="규격 삭제" onclick="deleteCategorySpec('${key}','${esc(value).replace(/'/g,"\\'")}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">등록된 규격이 없습니다. 입력 팝업에서는 직접 입력할 수 있습니다.</span>'}</div>
+  <div class="master-add"><input id="add-cat-spec" placeholder="새 규격 입력" onkeydown="if(event.key==='Enter')addCategorySpec('${key}','${esc(value).replace(/'/g,"\\'")}')"><button onclick="addCategorySpec('${key}','${esc(value).replace(/'/g,"\\'")}')">추가</button></div>
+  <button type="button" onclick="closeModal()" style="margin-top:14px">닫기</button>`);
+};
+window.addCategorySpec=(key,category)=>{
+  const input=document.getElementById('add-cat-spec'), value=input.value.trim();
+  if(!value){ alert('새 규격을 입력하세요.'); return; }
+  const data=categories[key]; data.specs=data.specs||{}; const specs=data.specs[category]||[];
+  if(specs.includes(value)){ alert('이미 있는 규격입니다.'); return; }
+  data.specs[category]=[...specs,value]; syncCategoryCache(); openCategorySpecs(key,category);
+  optimisticSave(()=>api('/api/categories',{method:'POST',body:JSON.stringify({type:key,category,spec:value}),keepCache:true}),null,['/api/categories']);
+};
+window.deleteCategorySpec=(key,category,value)=>{
+  if(!confirm(value+' 규격을 삭제할까요? 기존 입출고 기록은 지워지지 않습니다.')) return;
+  const data=categories[key]; data.specs[category]=((data.specs||{})[category]||[]).filter(v=>v!==value);
+  syncCategoryCache(); openCategorySpecs(key,category);
+  optimisticSave(()=>api('/api/categories',{method:'DELETE',body:JSON.stringify({type:key,category,spec:value}),keepCache:true}),null,['/api/categories']);
+};
 window.addListItem=key=>{
   const input=document.getElementById('add-'+key), value=input.value.trim();
   if(!value){ alert('새 항목을 입력하세요.'); return; }

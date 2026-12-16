@@ -332,3 +332,10 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
 .insp-scroll::-webkit-scrollbar-thumb{background:#94a3b8;border-radius:5px;border:2px solid #fff}
 .insp-line{min-height:41px;display:flex;align-items:center;flex-wrap:wrap}
 
+/* 기준정보 입고·출고구분: 구분을 누르면 규격 수정 */
+.cat-chip{cursor:pointer}
+.cat-chip:hover{background:#e7f5ff}
+.cat-spec-count{background:#fff;border:1px solid var(--border);border-radius:999px;padding:0 6px;font-size:11px;color:var(--muted)}
+body.dark .cat-chip:hover{background:#173a5e}
+body.dark .cat-spec-count{background:#1e242e}
+
