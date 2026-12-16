@@ -1,7 +1,7 @@
 /* SJ테크 ERP - 프론트엔드. 저장·로그인은 서버(/api, /auth/google)가 실제로 처리한다.
    Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다. */
 const $=s=>document.querySelector(s);
-let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod'};
+let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
 const apiCache=new Map(); const API_TTL=120000;
 // 저장 후에는 관련 목록 캐시만 지운다 (전부 지우면 메뉴 이동·목록 재조회가 전부 시트 왕복이 된다)
@@ -249,7 +249,7 @@ function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="cur
 function menu(){
   const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시','NEW'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','출고성적서'],['raji','clip','라지성적서','NEW'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.stock<3000).length;
-  return `<aside class="sidebar"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div></div>
+  return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
   ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${sideIcon(icon)}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
   <button onclick="toggleDark()">${sideIcon(document.body.classList.contains('dark')?'sun':'moon')}${document.body.classList.contains('dark')?'밝은 모드':'다크 모드'}</button>
@@ -307,7 +307,8 @@ window.resolveSyncConflict=async(id,choice)=>{
     syncInfo=r.status||syncInfo; apiCache.clear(); closeModal(); render();
   }catch(e){ alert('충돌을 해결하지 못했습니다: '+e.message); }
 };
-function go(p){ state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
+window.toggleMobileMenu=()=>{ state.mobileMenuOpen=!state.mobileMenuOpen; const side=document.querySelector('.sidebar'); if(side) side.classList.toggle('mobile-open',state.mobileMenuOpen); const btn=document.querySelector('.mobile-menu-btn'); if(btn){ btn.setAttribute('aria-expanded',state.mobileMenuOpen?'true':'false'); btn.lastChild.textContent=state.mobileMenuOpen?'닫기':'메뉴'; } };
+function go(p){ state.mobileMenuOpen=false; state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
 window.go=go;
 async function render(){
   const app=$('#app'); app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;

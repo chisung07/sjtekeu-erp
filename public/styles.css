@@ -312,3 +312,17 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
   .side-user button svg{width:18px;height:18px}
   .main{padding:12px}
 }
+
+/* 모바일: 메뉴 버튼을 눌렀을 때만 4열 메뉴 표시 */
+.mobile-menu-btn{display:none}
+@media(max-width:640px){
+  .sidebar{position:sticky;top:0;z-index:30;max-height:100dvh;overflow-y:auto}
+  .brand{align-items:center}
+  .mobile-menu-btn{display:flex;align-items:center;gap:8px;margin-left:auto;width:auto;min-height:42px;padding:8px 12px;background:#1f2833;color:#fff;border:1px solid #2a3441;border-radius:10px;font-size:14px;font-weight:700}
+  .mobile-menu-icon{display:flex;flex-direction:column;gap:4px}
+  .mobile-menu-icon i{display:block;width:18px;height:2px;background:#fff;border-radius:2px}
+  .sidebar:not(.mobile-open)>button,
+  .sidebar:not(.mobile-open)>.side-user,
+  .sidebar:not(.mobile-open)>.side-sync{display:none}
+}
+
