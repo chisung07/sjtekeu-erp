@@ -182,6 +182,7 @@ function workdataFromProduction(machine, data, prodId) {
   MACHINES[machine].workFields.forEach(f => out[f] = '');
   out['비고'] = '';
   out['작업지시번호'] = data['작업지시번호'] || '';
+  out['공정'] = stageOf(data, machine);
   if (prodId) out._prodId = prodId;
   return out;
 }
@@ -548,7 +549,10 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/workdata' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
-      return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub) });
+      const workRows = await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)));
+      const prodById = new Map((await listRecords('prod' + req.query.machine)).map(r => [r.id, r.data]));
+      const rows = workRows.map(r => { const o = pub(r); if (!o['공정'] && o._prodId && prodById.has(o._prodId)) o['공정'] = stageOf(prodById.get(o._prodId), req.query.machine); return o; });
+      return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows });
     }
     if (p === '/api/workdata' && method === 'POST') {
       if (!MACHINES[b.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
