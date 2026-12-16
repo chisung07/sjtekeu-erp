@@ -264,11 +264,20 @@ async function completeWorkOrderShipment(number, date) {
   return o;
 }
 const bomQty = qty => Math.floor((Number(qty) || 0) / 1000) * 1000;
+function stageOf(o, machine) {
+  if (!o || String(machine) === '3') return '';
+  if (String(o['품목'] || '').includes('(1차)')) return '1차';
+  if (String(o['알루미늄거래처'] || '').trim() === '1차') return '2차';
+  return '';
+}
 function bomMaterials(machine, o) {
   const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
-  add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']);
-  if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); add('알루미늄', o['알루미늄2규격']); }
-  else add('필름', o['필름규격']);
+  const stage = stageOf(o, machine);
+  if (stage !== '2차') { add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']); }
+  if (stage !== '1차') {
+    if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); if (stage !== '2차') add('알루미늄', o['알루미늄2규격']); }
+    else add('필름', o['필름규격']);
+  }
   return out;
 }
 async function bomLog(machine, sheetRow, materials, delta, note) {
@@ -393,7 +402,7 @@ async function handleDbApi(req, res) {
       const oldQty = numVal(row.data['생산량']);
       await updateRecord(row, { ...row.data, 생산량: qty });
       const deducted = await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), bomQty(qty === '' ? 0 : qty) - bomQty(oldQty));
-      const wo = row.data['작업지시번호'] ? await adjustWorkOrderQty(row.data['작업지시번호'], (qty === '' ? 0 : qty) - oldQty) : null;
+      const wo = row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차' ? await adjustWorkOrderQty(row.data['작업지시번호'], (qty === '' ? 0 : qty) - oldQty) : null;
       return send(200, { ok: true, bom: deducted, workOrder: wo });
     }
     if ((m = p.match(/^\/api\/(production|workdata)\/(\d)\/(\d+)\/note$/)) && method === 'PATCH') {
@@ -414,7 +423,7 @@ async function handleDbApi(req, res) {
       const linkedWork = workRows.find(r => sameBasic(r) && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
       if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo });
       else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data));
-      const actualQty = numVal(row.data['생산량']);
+      const actualQty = stageOf(row.data, m[1]) === '1차' ? 0 : numVal(row.data['생산량']);
       const workOrders = [];
       if (oldWo !== newWo && actualQty) {
         if (oldWo) { const o = await adjustWorkOrderQty(oldWo, -actualQty); if (o) workOrders.push(o); }
@@ -441,7 +450,7 @@ async function handleDbApi(req, res) {
       const qty = numVal(row.data['생산량']);
       await deleteRecord(row);
       if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
-      if (qty && row.data['작업지시번호']) await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
+      if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
       return send(200, { ok: true });
     }
     if (p === '/api/workdata' && method === 'GET') {
