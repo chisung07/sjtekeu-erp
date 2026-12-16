@@ -605,8 +605,9 @@ window.openProdForm=(m,row,copy,preset)=>{
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
   const stage=m==='3'?'':(b['공정']||''); delete b['공정'];
-  if(stage==='1차'){ if(!b['품목'].includes('(1차)')) b['품목']+='(1차)'; b['필름규격']=''; b['필름1규격']=''; }
-  if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; b['알루미늄규격']=''; b['유리섬유규격']=''; }
+  if(stage==='1차'){ if(!b['품목'].includes('(1차)')) b['품목']+='(1차)'; if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; b['필름규격']=''; b['필름1규격']=''; }
+  else if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; b['알루미늄규격']=''; b['유리섬유규격']=''; }
+  else if(m!=='3'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
   const baseItem=b['품목'].replace(/\(1차\)$/,'');
   const rec=recipes.find(r=>r['품목']===b['품목'] && r['제품규격']===b['규격'])
     ||recipes.find(r=>r['품목']===baseItem+'(1차)' && r['제품규격']===b['규격'])
