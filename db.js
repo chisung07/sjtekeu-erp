@@ -350,10 +350,11 @@ async function inventoryItems() {
 // ---- DB API (server.js가 DB 모드일 때만 호출) ----
 async function handleDbApi(req, res) {
   const p = req.path.startsWith('/api/') ? req.path : '/api' + req.path, method = req.method, b = req.body || {};
-  const send = (code, obj) => res.status(code).json(obj);
+  const send = (code, obj) => { const r = res.status(code).json(obj); if (method !== 'GET' && code < 300 && !p.startsWith('/api/backup') && !p.startsWith('/api/sync')) runSync('push').catch(() => {}); return r; };
   let m;
   try {
     await ensureSchema();
+    if (method === 'GET' && !p.startsWith('/api/backup') && !p.startsWith('/api/sync')) { try { await runSync('pull'); } catch (e) { /* 시트 연결 실패 시 DB 값으로 표시 */ } }
     if (p === '/api/backup' && method === 'GET') {
       const r = await q(`SELECT id, created_at, note, jsonb_array_length(payload->'records') AS records FROM backups ORDER BY id DESC LIMIT 30`);
       return send(200, { ok: true, backups: r.rows.map(x => ({ id: Number(x.id), createdAt: x.created_at, note: x.note, records: x.records })) });
@@ -834,12 +835,13 @@ async function pullDataset(sheets, name, ds) {
       await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
       continue;
     }
-    if (db.deleted_at) continue; // DB 기준: DB에서 지운 행은 시트 값으로 되살리지 않는다
+    if (db.deleted_at) { await q(`UPDATE ${ds.table} SET deleted_at=NULL, sheet_row=$1, data=$2, version=version+1, updated_at=now() WHERE id=$3`, [sr.sheetRow, JSON.stringify(sr.data), sr.id]); await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data); continue; }
     const sheetChanged = !sn || !sameData(sr.data, sn.data);
     const dbChanged = db.deleted_at ? true : (!sn || !sameData(db.data, sn.data));
     if (sheetChanged && dbChanged && !sameData(sr.data, db.data)) {
-      await addConflict(name, sr.id, db.deleted_at ? null : db.data, sr.data, sn ? sn.data : null);
-      conflicts++;
+      const merged = db.data && db.data._prodId ? { ...sr.data, _prodId: db.data._prodId } : sr.data;
+      await q(`UPDATE ${ds.table} SET sheet_row=$1, data=$2, version=version+1, updated_at=now() WHERE id=$3`, [sr.sheetRow, JSON.stringify(merged), sr.id]);
+      await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
       continue;
     }
     if (sheetChanged) {
