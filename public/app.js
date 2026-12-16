@@ -443,7 +443,7 @@ window.openInspForm=row=>{
   const statuses=['정상','점검','정비','수리','교체','점검필요'];
   openModal(`<h3>설비점검 ${edit?'수정':'입력'}</h3><form onsubmit="return submitInsp(event,${row||'null'})">
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
-  ${dl('설비',['2호기','3호기','5호기'],'설비',r['설비'])}
+  ${dl('설비',lists['설비']||['2호기','3호기','5호기'],'설비',r['설비'])}
   <label>점검항목</label><input name="점검항목" value="${esc(r['점검항목'])}" placeholder="예: 테프론 교체" required>
   <label>상태</label><select name="상태">${statuses.map(s=>`<option ${r['상태']===s?'selected':''}>${s}</option>`).join('')}</select>
   <label>비고</label><input name="비고" value="${esc(r['비고'])}">
@@ -458,8 +458,8 @@ window.submitInsp=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
                        :api('/api/inspection',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/inspection']);
   return false; };
 function masterPage(){
-  const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['필름2 거래처','필름2거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['필름2 규격','필름2규격']];
-  const card=([title,key])=>{ const arr=lists[key]||[]; return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
+  const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['필름2 거래처','필름2거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['필름2 규격','필름2규격'],['설비','설비']];
+  const card=([title,key])=>{ const arr=lists[key]||(key==='설비'?['2호기','3호기','5호기']:[]); return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
     <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
   const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}</td><td>${esc(r['유리섬유규격'])}</td><td>${esc(r['필름규격'])}</td></tr>`).join('');
@@ -517,15 +517,15 @@ window.deleteCategorySpec=(key,category,value)=>{
 window.addListItem=key=>{
   const input=document.getElementById('add-'+key), value=input.value.trim();
   if(!value){ alert('새 항목을 입력하세요.'); return; }
-  if((lists[key]||[]).includes(value)){ alert('이미 있는 항목입니다.'); return; }
-  lists[key]=[...(lists[key]||[]),value];
+  if((lists[key]||(key==='설비'?['2호기','3호기','5호기']:[])).includes(value)){ alert('이미 있는 항목입니다.'); return; }
+  lists[key]=[...(lists[key]||(key==='설비'?['2호기','3호기','5호기']:[])),value];
   patchCache('/api/lists',v=>{ v.lists=lists; });
   render();
   optimisticSave(()=>api('/api/lists',{method:'POST',body:JSON.stringify({category:key,value}),keepCache:true}),null,['/api/lists']);
 };
 window.deleteListItem=(key,value)=>{
   if(!confirm(value+' 항목을 삭제할까요?')) return;
-  lists[key]=(lists[key]||[]).filter(v=>v!==value);
+  lists[key]=(lists[key]||(key==='설비'?['2호기','3호기','5호기']:[])).filter(v=>v!==value);
   patchCache('/api/lists',v=>{ v.lists=lists; });
   render();
   optimisticSave(()=>api('/api/lists',{method:'DELETE',body:JSON.stringify({category:key,value}),keepCache:true}),null,['/api/lists']);
