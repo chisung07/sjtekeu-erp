@@ -378,7 +378,7 @@ window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}&limit=500`);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td>${esc(r[f])}</td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
+  curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td><input value="${esc(r[f])}" aria-label="${f}" style="width:92px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveWorkField('${m}',${r._sheetRow},'${f}',this.value);this.blur();}"></td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button onclick="openWorkForm('${m}',null,${r._sheetRow})">수정</button><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div><button class="primary" onclick="openWorkForm('${m}')">+ ${name} 작업데이터 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업지시번호</th><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
@@ -622,6 +622,13 @@ window.saveNote=(kind,m,row)=>{ const v=document.getElementById('note-'+kind+'-'
   const path=kind==='prod'?`/api/production/${m}/${row}/note`:`/api/workdata/${m}/${row}/note`;
   if(curRows[row]) curRows[row]['비고']=v;
   optimisticSave(()=>api(path,{method:'PATCH',body:JSON.stringify({note:v}),keepCache:true}),null,[kind==='prod'?'/api/production':'/api/workdata']); };
+window.saveWorkField=(m,row,field,value)=>{
+  const r=curRows[row]; if(!r||String(r[field]??'')===String(value)) return;
+  r[field]=value;
+  const b={machine:m,날짜:r['날짜'],거래처:r['거래처'],품목:r['품목'],규격:r['규격']};
+  M[m].work.forEach(f=>b[f]=r[f]||'');
+  optimisticSave(()=>api(`/api/workdata/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workdata']);
+};
 window.openWorkForm=(m, pre, row)=>{
   const r=row?curRows[row]||{}:(pre||{}), edit=!!row;
   openModal(`<h3>${M[m].name} 작업데이터 ${edit?'수정':'입력'}</h3><form onsubmit="return submitWork(event,'${m}',${row||'null'})">
