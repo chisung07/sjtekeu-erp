@@ -451,10 +451,7 @@ async function handleDbApi(req, res) {
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = {}; prodFields(b.machine).forEach(f => data[f.name] = ['생산량', '생산Lot', '비고'].includes(f.name) ? '' : (b[f.name] || ''));
       const row = await insertTop('prod' + b.machine, data);
-      const sameKey = d => String(d['날짜'] || '').slice(0, 10) === String(data['날짜'] || '').slice(0, 10) && d['거래처'] === data['거래처'] && String(d['품목'] || '').replace(/\(1차\)$/, '') === String(data['품목'] || '').replace(/\(1차\)$/, '') && d['규격'] === data['규격'];
-      const prodCount = (await listRecords('prod' + b.machine)).filter(r => sameKey(r.data)).length;
-      const workCount = (await listRecords('work' + b.machine)).filter(r => sameKey(r.data)).length;
-      if (workCount < prodCount) await insertTop('work' + b.machine, workdataFromProduction(b.machine, data, row.id));
+      await insertTop('work' + b.machine, workdataFromProduction(b.machine, data, row.id));
       let workOrder = null;
       if (data['작업지시번호']) {
         const woRow = await findWorkOrder(data['작업지시번호']);
