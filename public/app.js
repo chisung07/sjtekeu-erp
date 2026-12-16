@@ -47,6 +47,7 @@ function optimisticSave(requestFn, onOk, resyncPaths){
   }).finally(()=>{ pendingSaves--; showPending(); });
 }
 function patchCache(path, fn){ const hit=apiCache.get(path); if(hit){ fn(hit.v); hit.t=Date.now(); } }
+function patchCachePrefix(prefix, fn){ for(const [key,hit] of apiCache) if(key.startsWith(prefix)){ fn(hit.v); hit.t=Date.now(); } }
 function shiftRows(rows, fromRow, delta){ (rows||[]).forEach(r=>{ if(r._sheetRow>=fromRow) r._sheetRow+=delta; }); }
 function todayKST(){ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date()); }
 function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -596,10 +597,9 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
     if(diff.length && !confirm('평소와 다른 규격입니다.\n'+diff.join('\n')+'\n\n이대로 저장할까요?')) return false;
   }
   const firstRow=m==='2'?5:4, cacheKey=`/api/production?machine=${m}`;
-  patchCache(cacheKey,v=>{ v.rows=v.rows||[];
+  patchCachePrefix(cacheKey,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
     else { shiftRows(v.rows,firstRow,1); v.rows.unshift({...b,생산량:'',비고:'',_sheetRow:firstRow}); } });
-  for(const key of [...apiCache.keys()]) if(key.startsWith(cacheKey+'&limit')) apiCache.delete(key); // 현황판용 캐시만 새로 읽음
   if(b['작업지시번호']){ const o=workOrders.find(x=>x['번호']===b['작업지시번호']); if(o){ o['작업호기']=[...new Set([...(o['작업호기']||[]),m+'호기'])].sort(); if(!['작업완료','출고완료','보류'].includes(o['상태'])) o['상태']='작업중'; syncWoCache(); } }
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   closeModal(); render();
@@ -627,7 +627,7 @@ window.openWorkForm=(m, pre, row)=>{
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitWork=(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
-  patchCache(`/api/workdata?machine=${m}`,v=>{ v.rows=v.rows||[];
+  patchCachePrefix(`/api/workdata?machine=${m}`,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
     else { shiftRows(v.rows,3,1); v.rows.unshift({...b,_sheetRow:3}); } });
   closeModal(); render();
@@ -663,11 +663,11 @@ window.openMoveForm=(t,row,copy)=>{
 };
 window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)};
   const sortRows=rows=>rows.sort((a,c)=>String(c['날짜']).localeCompare(String(a['날짜']))||c._sheetRow-a._sheetRow);
-  patchCache(`/api/movements?type=${t}`,v=>{ v.rows=v.rows||[];
+  patchCachePrefix(`/api/movements?type=${t}`,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
     else { shiftRows(v.rows,3,1); v.rows.push({...b,_sheetRow:3}); }
     sortRows(v.rows); });
-  apiCache.delete(`/api/movements?type=${t==='in'?'out':'in'}`);
+  for(const key of [...apiCache.keys()]) if(key.startsWith(`/api/movements?type=${t==='in'?'out':'in'}`)) apiCache.delete(key);
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   if(t==='out'&&b['작업지시번호']){ const o=workOrders.find(x=>x['번호']===b['작업지시번호']);
     if(o){ o['상태']='출고완료'; o['출고일']=b['날짜']; syncWoCache(); } }
@@ -696,7 +696,7 @@ window.deleteRow=path=>{
     invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   }
   if(path.startsWith('/api/workorders')){ workOrders=workOrders.filter(o=>o._sheetRow!==row); shiftRows(workOrders,row+1,-1); syncWoCache(); }
-  else if(cacheKey) patchCache(cacheKey,v=>{ v.rows=(v.rows||[]).filter(r=>r._sheetRow!==row); shiftRows(v.rows,row+1,-1); });
+  else if(cacheKey) patchCachePrefix(cacheKey,v=>{ v.rows=(v.rows||[]).filter(r=>r._sheetRow!==row); shiftRows(v.rows,row+1,-1); });
   render();
   optimisticSave(()=>api(path,{method:'DELETE',keepCache:true}),null,[path.split('/').slice(0,3).join('/'),'/api/workorders']);
 };
