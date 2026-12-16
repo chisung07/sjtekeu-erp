@@ -756,6 +756,52 @@ app.get('/api/categories', requireAuth, async (req, res) => {
   res.json({ ok: true, ...out });
 });
 
+
+async function updateCategoryTab(sess, type, method, category, spec) {
+  const tab = type === 'in' ? '입고구분' : '출고구분';
+  await ensureTab(sess, tab, null);
+  const values = await readRange(sess, `${tab}!A1:AZ500`, { fresh: true });
+  const data = parseCategoryTab(values) || { categories: [...CATEGORY_FALLBACK[type].categories], specs: {} };
+  data.categories = [...(data.categories || [])]; data.specs = { ...(data.specs || {}) };
+  if (spec) {
+    const specs = [...(data.specs[category] || [])];
+    if (method === 'POST') {
+      if (!data.categories.includes(category)) data.categories.push(category);
+      if (specs.includes(spec)) throw new Error('이미 있는 규격입니다.');
+      specs.push(spec); data.specs[category] = specs;
+    } else {
+      if (!specs.includes(spec)) throw new Error('규격을 찾지 못했습니다.');
+      data.specs[category] = specs.filter(v => v !== spec);
+    }
+  } else if (method === 'POST') {
+    if (data.categories.includes(category)) throw new Error('이미 있는 구분입니다.');
+    data.categories.push(category);
+    if (!data.specs[category]) data.specs[category] = [];
+  } else {
+    if (!data.categories.includes(category) && !data.specs[category]) throw new Error('구분을 찾지 못했습니다.');
+    data.categories = data.categories.filter(v => v !== category);
+    delete data.specs[category];
+  }
+  const specNames = Object.keys(data.specs);
+  const max = Math.max(data.categories.length, ...specNames.map(n => data.specs[n].length), 0);
+  const out = [[type === 'in' ? '입고 구분' : '출고 구분', ...specNames]];
+  for (let i = 0; i < max; i++) out.push([data.categories[i] || '', ...specNames.map(n => data.specs[n][i] || '')]);
+  const width = Math.max(...out.map(v => v.length));
+  await sheetsClient(sess).spreadsheets.values.clear({ spreadsheetId: SHEET_ID, range: `${tab}!A1:AZ500` });
+  await sheetsClient(sess).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${tab}!A1:${col(width)}${out.length}`, valueInputOption: 'USER_ENTERED', requestBody: { values: out } });
+  return data;
+}
+for (const method of ['post', 'delete']) {
+  app[method]('/api/categories', requireAuth, async (req, res) => {
+    const type = req.body.type, category = String(req.body.category || '').trim(), spec = String(req.body.spec || '').trim();
+    if (!['in', 'out'].includes(type) || !category) return res.status(400).json({ ok: false, error: '입고·출고 구분과 항목을 입력하세요.' });
+    try {
+      const data = await updateCategoryTab(req.session, type, method.toUpperCase(), category, spec);
+      res.json({ ok: true, [type]: data });
+    } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
+  });
+}
+
 // ---- 작업지시 ----
 // 저장: '작업지시' 탭 기존 구조(A 거래처명 B 날짜 C 품명 D 규격 E 수량 F 납기일 G 출고일 H 비고, 3행 헤더, 4행부터 데이터)를
 // 그대로 쓰고 I 번호 J 생산수량 K 상태 L 세분화규격을 뒤에 붙인다. 기존 헤더는 건드리지 않는다.

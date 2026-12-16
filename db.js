@@ -305,6 +305,35 @@ async function handleDbApi(req, res) {
       }
       return send(200, out);
     }
+    if (p === '/api/categories' && (method === 'POST' || method === 'DELETE')) {
+      const key = b.type, category = String(b.category || '').trim(), spec = String(b.spec || '').trim();
+      if (!['in', 'out'].includes(key) || !category) return send(400, { ok: false, error: '입고·출고 구분과 항목을 입력하세요.' });
+      const doc = await getDoc('categories', 'cat_' + key, 'cat_' + key);
+      const data = doc ? { categories: [...(doc.data.categories || [])], specs: { ...(doc.data.specs || {}) } }
+        : { categories: [...CATEGORY_FALLBACK[key].categories], specs: {} };
+      if (spec) {
+        const specs = [...(data.specs[category] || [])];
+        if (method === 'POST') {
+          if (!data.categories.includes(category)) data.categories.push(category);
+          if (specs.includes(spec)) return send(400, { ok: false, error: '이미 있는 규격입니다.' });
+          specs.push(spec);
+        } else {
+          if (!specs.includes(spec)) return send(404, { ok: false, error: '규격을 찾지 못했습니다.' });
+          data.specs[category] = specs.filter(v => v !== spec);
+        }
+        if (method === 'POST') data.specs[category] = specs;
+      } else if (method === 'POST') {
+        if (data.categories.includes(category)) return send(400, { ok: false, error: '이미 있는 구분입니다.' });
+        data.categories.push(category);
+        if (!data.specs[category]) data.specs[category] = [];
+      } else {
+        if (!data.categories.includes(category) && !data.specs[category]) return send(404, { ok: false, error: '구분을 찾지 못했습니다.' });
+        data.categories = data.categories.filter(v => v !== category);
+        delete data.specs[category];
+      }
+      await putDoc('categories', 'cat_' + key, 'cat_' + key, data, key === 'in' ? '입고구분' : '출고구분');
+      return send(200, { ok: true, [key]: data });
+    }
     let m;
     if (p === '/api/production' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
