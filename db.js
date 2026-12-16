@@ -423,19 +423,25 @@ async function handleDbApi(req, res) {
       const linkedWork = workRows.find(r => sameBasic(r) && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
       if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo });
       else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data));
-      const actualQty = stageOf(row.data, m[1]) === '1차' ? 0 : numVal(row.data['생산량']);
+      const rawQty = numVal(row.data['생산량']);
+      const oldActualQty = stageOf(row.data, m[1]) === '1차' ? 0 : rawQty;
+      const newActualQty = stageOf(data, m[1]) === '1차' ? 0 : rawQty;
       const workOrders = [];
-      if (oldWo !== newWo && actualQty) {
-        if (oldWo) { const o = await adjustWorkOrderQty(oldWo, -actualQty); if (o) workOrders.push(o); }
-        if (newWo) { const o = await adjustWorkOrderQty(newWo, actualQty); if (o) workOrders.push(o); }
-      } else if (newWo && !actualQty) {
+      const woDeltas = {};
+      if (oldWo && oldActualQty) woDeltas[oldWo] = (woDeltas[oldWo] || 0) - oldActualQty;
+      if (newWo && newActualQty) woDeltas[newWo] = (woDeltas[newWo] || 0) + newActualQty;
+      for (const [number, delta] of Object.entries(woDeltas)) {
+        if (!delta) continue;
+        const o = await adjustWorkOrderQty(number, delta); if (o) workOrders.push(o);
+      }
+      if (newWo && !newActualQty && !workOrders.length) {
         const woRow = await findWorkOrder(newWo);
         if (woRow && !['작업완료','출고완료','보류'].includes(woRow.data['상태'])) {
           await updateRecord(woRow, { ...woRow.data, 상태: '작업중' });
           workOrders.push({ ...woRow.data, 상태: '작업중', 작업호기: (await workOrderMachines()).get(newWo) || [] });
         }
       }
-      const qtyNow = bomQty(actualQty);
+      const qtyNow = bomQty(rawQty);
       if (qtyNow) {
         const oldM = bomMaterials(m[1], row.data), newM = bomMaterials(m[1], data);
         if (JSON.stringify(oldM) !== JSON.stringify(newM)) {
