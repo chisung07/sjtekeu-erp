@@ -355,7 +355,7 @@ async function dashboard(){
   const fmt=v=>num(v).toLocaleString('ko-KR');
   const machines=[['2','2호기',p2.rows],['3','3호기',p3.rows],['5','5호기',p5.rows]];
   const card=([m,name,rows])=>{
-    const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base);
+    const seenBlank=new Set(); const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base).filter(r=>{ if(r['생산량']) return true; const k=[r['거래처'],r['품목'],r['규격']].join('|'); if(seenBlank.has(k)) return false; seenBlank.add(k); return true; });
     const last=rows[0]?rows[0]['날짜'].slice(0,10):'—';
     return `<div class="dash-card"><div class="dash-row"><span class="dash-label">${name}</span><span class="dash-sub">마지막 기록 ${esc(last)}</span></div>
       ${todayRows.length?`<table class="dash-table"><tr><th>거래처</th><th>제품명</th><th>규격</th><th>생산량</th></tr>
