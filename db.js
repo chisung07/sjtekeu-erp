@@ -98,21 +98,18 @@ const MACHINES = {
   '3': { tab: '3호기', firstRow: 4, woCol: 23, workTab: '3호기데이터', workFields: ['알루미늄', '리와인더', '리와인더스피드', '온도1', '온도2'] },
 };
 function prodFields(machine) {
-  const base = MACHINES[machine].tab === '3호기'
-    ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격']
-    : MACHINES[machine].tab === '5호기'
-    ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
-    : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
-  const fields = base.map((name, i) => ({ name, col: i + 1 }));
-  fields.push({ name: '작업지시번호', col: MACHINES[machine].woCol });
-  fields.push({ name: '공정', col: MACHINES[machine].woCol + 1 });
-  return fields;
+  const names = machine === '3'
+    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격']
+    : machine === '5'
+    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
+    : ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
+  return names.map((name, i) => ({ name, col: i + 1 }));
 }
 const F = names => names.map((name, i) => ({ name, col: i + 1 }));
 const DATASETS = {};
 for (const m of ['2', '5', '3']) {
   DATASETS['prod' + m] = { table: 'production_records', machine: m, tab: MACHINES[m].tab, firstRow: MACHINES[m].firstRow, fields: prodFields(m), keyField: '날짜' };
-  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고', '작업지시번호', '공정']), keyField: '날짜' };
+  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['작업지시번호', '날짜', '거래처', '품목', '규격', '공정', ...MACHINES[m].workFields, '비고']), keyField: '날짜' };
 }
 DATASETS.moveIn = { table: 'movements', type: 'in', tab: '입고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
 DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
