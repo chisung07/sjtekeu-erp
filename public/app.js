@@ -894,8 +894,8 @@ async function rajiPage(){
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div>
   </div>
-  <div class="tabs"><button class="${rajiStep===1?'active':''}" onclick="rajiStep=1;persistRajiDraft();render()">1단계 체크리스트</button>
-  <button class="${rajiStep===2?'active':''}" onclick="rajiStep=2;persistRajiDraft();render()">2단계 성적서</button></div>
+  <div class="tabs"><button class="${rajiStep===1?'active':''}" onclick="rajiStep=1;persistRajiDraft();render()">체크리스트</button>
+  <button class="${rajiStep===2?'active':''}" onclick="rajiStep=2;persistRajiDraft();render()">검사성적서</button></div>
   <div id="raji-editor">${rajiStep===1?rajiStep1Html():rajiStep2Html()}</div>`;
 }
 function rajiListHtml(){
