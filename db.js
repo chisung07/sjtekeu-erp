@@ -175,6 +175,9 @@ async function ensureTodayWorkdata(machine) {
   const prodRows = (await listRecords('prod' + machine)).filter(r => String(r.data['날짜'] || '').slice(0, 10) === today);
   const work = (await listRecords('work' + machine)).filter(r => String(r.data['날짜'] || '').slice(0, 10) === today);
   const queues = new Map();
+  const workHasValue = r => MACHINES[machine].workFields.some(f => String(r.data[f] || '').trim()) || String(r.data['비고'] || '').trim();
+  work.sort((a, b) => (workHasValue(b) ? 1 : 0) - (workHasValue(a) ? 1 : 0));
+  prodRows.sort((a, b) => (Number(String(b.data['생산량'] || '').replace(/,/g, '')) || 0) - (Number(String(a.data['생산량'] || '').replace(/,/g, '')) || 0));
   work.forEach(r => { const k = key(r.data); if (!queues.has(k)) queues.set(k, []); queues.get(k).push(r); });
   for (const prodRow of prodRows) {
     const d = prodRow.data;
@@ -767,6 +770,7 @@ async function pullDataset(sheets, name, ds) {
       await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
       continue;
     }
+    if (db.deleted_at) continue; // DB 기준: DB에서 지운 행은 시트 값으로 되살리지 않는다
     const sheetChanged = !sn || !sameData(sr.data, sn.data);
     const dbChanged = db.deleted_at ? true : (!sn || !sameData(db.data, sn.data));
     if (sheetChanged && dbChanged && !sameData(sr.data, db.data)) {
