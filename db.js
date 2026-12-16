@@ -1092,13 +1092,12 @@ async function runSync(direction = 'both') {
       return { migrated: true, counts, at: new Date().toISOString() };
     }
     let conflicts = 0;
-    if (direction === 'pull' || direction === 'both') {
+    if (direction === 'pull') { // DB가 기준: 새로고침(both)은 시트 값을 가져오지 않는다
       for (const [name, ds] of Object.entries(DATASETS)) conflicts += (await pullDataset(sheets, name, ds)).conflicts || 0;
       for (const doc of DOC_DATASETS) conflicts += (await pullDoc(sheets, doc)).conflicts || 0;
       conflicts += (await pullInventory(sheets)).conflicts || 0;
     }
-    if (direction === 'push') {
-      // 시트 쪽 변경이 있으면 먼저 가져오게 안내 (덮어쓰기 방지)
+    if (false) {
       const before = await syncStatus();
       for (const [name, ds] of Object.entries(DATASETS)) conflicts += (await pullDataset(sheets, name, ds)).conflicts || 0;
       for (const doc of DOC_DATASETS) conflicts += (await pullDoc(sheets, doc)).conflicts || 0;
