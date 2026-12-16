@@ -493,7 +493,7 @@ async function handleDbApi(req, res) {
       const workRows = await listRecords('work' + m[1]);
       const sameBasic = r => String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10) && String(r.data['거래처'] || '') === String(row.data['거래처'] || '') && String(r.data['품목'] || '').replace(/\(1차\)$/, '') === String(row.data['품목'] || '').replace(/\(1차\)$/, '') && String(r.data['규격'] || '') === String(row.data['규격'] || '');
       const linkedWork = workRows.find(r => r.data._prodId === row.id) || workRows.find(r => sameBasic(r) && !r.data._prodId && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
-      if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo });
+      if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo, 공정: stageOf(data, m[1]), _prodId: row.id });
       else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data, row.id));
       const rawQty = numVal(row.data['생산량']);
       const oldActualQty = stageOf(row.data, m[1]) === '1차' ? 0 : rawQty;
@@ -548,7 +548,7 @@ async function handleDbApi(req, res) {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
       const workRows = await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)));
       const prodById = new Map((await listRecords('prod' + req.query.machine)).map(r => [r.id, r.data]));
-      const rows = workRows.map(r => { const o = pub(r); if (!o['공정'] && o._prodId && prodById.has(o._prodId)) o['공정'] = stageOf(prodById.get(o._prodId), req.query.machine); return o; });
+      const rows = workRows.map(r => { const o = pub(r); if (o._prodId && prodById.has(o._prodId)) o['공정'] = stageOf(prodById.get(o._prodId), req.query.machine); return o; });
       return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows });
     }
     if (p === '/api/workdata' && method === 'POST') {
