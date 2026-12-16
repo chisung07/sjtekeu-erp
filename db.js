@@ -235,6 +235,7 @@ async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
 function woStatus(o, machines = []) {
   if (o['상태'] === '보류' || o['상태'] === '출고완료') return o['상태'];
   if (o['출고일']) return '출고완료';
+  if (o['수동완료'] === 'Y' || o['상태'] === '작업완료') return '작업완료';
   if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
   if (numVal(o['생산수량']) > 0 || machines.length) return '작업중';
   return '대기';
@@ -271,7 +272,7 @@ async function adjustWorkOrderQty(number, delta) {
   const o = { ...row.data };
   const qty = Math.max(0, numVal(o['생산수량']) + delta);
   let status = woStatus(o);
-  if (status !== '출고완료' && status !== '보류')
+  if (status !== '출고완료' && status !== '보류' && o['수동완료'] !== 'Y')
     status = (numVal(o['계획수량']) > 0 && qty >= numVal(o['계획수량'])) ? '작업완료' : (qty > 0 ? '작업중' : '대기');
   o['생산수량'] = qty; o['상태'] = status;
   await updateRecord(row, o);
@@ -616,6 +617,12 @@ async function handleDbApi(req, res) {
         납품일자: b['납품일자'] || '', 출고일: '', 비고: b['비고'] || '', 번호: number, 생산수량: 0,
         상태: ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기', 세분화규격: b['세분화규격'] || '' });
       return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id });
+    }
+    if ((m = p.match(/^\/api\/workorders\/(\d+)\/complete$/)) && method === 'POST') {
+      const row = req.query.id ? await getById('workorders', req.query.id) : await getByRow('workorders', m[1]);
+      if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
+      await updateRecord(row, { ...row.data, 상태: '작업완료', 수동완료: 'Y' });
+      return send(200, { ok: true });
     }
     if ((m = p.match(/^\/api\/workorders\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
       const row = method === 'DELETE' ? await getForDelete('workorders', m[1], req.query.id) : await getByRow('workorders', m[1]); if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
