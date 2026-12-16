@@ -410,6 +410,11 @@ async function handleDbApi(req, res) {
         const doc = await getDoc('categories', 'cat_' + key, 'cat_' + key);
         out[key] = doc ? { ...doc.data, source: 'db' } : { ...CATEGORY_FALLBACK[key], source: 'fallback' };
       }
+      const outRows = await listRecords('moveout');
+      const countBy = (rows, field) => { const c = {}; rows.forEach(r => { const v = r.data[field]; if (v) c[v] = (c[v] || 0) + 1; }); return c; };
+      const catCount = countBy(outRows, '품목'), specCount = countBy(outRows, '규격');
+      if (out.out && Array.isArray(out.out.categories)) out.out.categories = [...out.out.categories].sort((a, b) => (catCount[b] || 0) - (catCount[a] || 0));
+      if (out.out && out.out.specs) for (const k of Object.keys(out.out.specs)) out.out.specs[k] = [...out.out.specs[k]].sort((a, b) => (specCount[b] || 0) - (specCount[a] || 0));
       return send(200, out);
     }
     if (p === '/api/categories' && (method === 'POST' || method === 'DELETE')) {
