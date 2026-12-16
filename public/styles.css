@@ -355,3 +355,12 @@ body.dark .cat-spec-count{background:#1e242e}
 .side-chevron.open{transform:rotate(90deg)}
 @media(max-width:900px){.side-chevron{margin-left:0}}
 
+
+/* 왼쪽 메뉴바 스크롤: macOS처럼 평소 숨기고 올렸을 때만 얇게 표시 */
+.sidebar{scrollbar-width:thin;scrollbar-color:transparent transparent}
+.sidebar:hover{scrollbar-color:rgba(255,255,255,.28) transparent}
+.sidebar::-webkit-scrollbar{width:8px}
+.sidebar::-webkit-scrollbar-track{background:transparent}
+.sidebar::-webkit-scrollbar-thumb{background:transparent;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+.sidebar:hover::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border:2px solid transparent;background-clip:padding-box}
+.sidebar::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.42);border:2px solid transparent;background-clip:padding-box}
