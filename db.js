@@ -149,6 +149,20 @@ async function getForDelete(dataset, sheetRow, id) {
   if (id) { const byId = await getById(dataset, id); if (byId) return byId; }
   return getByRow(dataset, sheetRow);
 }
+let lastAutoBackup = 0;
+async function autoBackup() {
+  if (Date.now() - lastAutoBackup < 60000) return;
+  lastAutoBackup = Date.now();
+  try {
+    const records = [];
+    for (const t of RECORD_TABLES) {
+      const r = await q(`SELECT * FROM ${t}`);
+      r.rows.forEach(row => records.push({ table: t, ...row }));
+    }
+    await q(`INSERT INTO backups(note, payload) VALUES($1,$2)`, ['자동 백업', JSON.stringify({ records })]);
+    await q(`DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY id DESC LIMIT 30)`);
+  } catch (e) { console.error('자동 백업 실패', e); }
+}
 async function insertTop(dataset, data) {
   const d = DATASETS[dataset], id = data._id || newId();
   const client = await getPool().connect();
@@ -159,6 +173,7 @@ async function insertTop(dataset, data) {
     const r = await client.query(`INSERT INTO ${d.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [id, dataset, d.machine || null, d.type || null, d.tab, d.firstRow, JSON.stringify(clean)]);
     await client.query('COMMIT');
+    autoBackup();
     return r.rows[0];
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
@@ -202,12 +217,14 @@ async function appendRecord(dataset, data) {
   const clean = { ...data }; delete clean._id; delete clean._sheetRow;
   const r = await q(`INSERT INTO ${d.table}(id,dataset,machine,record_type,sheet_tab,sheet_row,data) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
     [id, dataset, d.machine || null, d.type || null, d.tab, Number(mx.rows[0].m) + 1, JSON.stringify(clean)]);
+  autoBackup();
   return r.rows[0];
 }
 async function updateRecord(row, data) {
   const table = DATASETS[row.dataset].table;
   const clean = { ...data }; delete clean._id; delete clean._sheetRow;
   const r = await q(`UPDATE ${table} SET data=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *`, [row.id, JSON.stringify(clean)]);
+  autoBackup();
   return r.rows[0];
 }
 async function deleteRecord(row) {
@@ -218,6 +235,7 @@ async function deleteRecord(row) {
     await client.query(`UPDATE ${d.table} SET deleted_at=now(), version=version+1, updated_at=now() WHERE id=$1`, [row.id]);
     if (row.sheet_row) await client.query(`UPDATE ${d.table} SET sheet_row=sheet_row-1 WHERE dataset=$1 AND deleted_at IS NULL AND sheet_row>$2`, [row.dataset, row.sheet_row]);
     await client.query('COMMIT');
+    autoBackup();
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 async function getDoc(table, dataset, id) {
