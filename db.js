@@ -346,6 +346,7 @@ async function handleDbApi(req, res) {
         r.rows.forEach(row => records.push({ table: t, ...row }));
       }
       const ins = await q(`INSERT INTO backups(note, payload) VALUES($1,$2) RETURNING id, created_at`, [b.note || '수동 백업', JSON.stringify({ records })]);
+      await q(`DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY id DESC LIMIT 30)`);
       return send(200, { ok: true, id: Number(ins.rows[0].id), createdAt: ins.rows[0].created_at, records: records.length });
     }
     if ((m = p.match(/^\/api\/backup\/(\d+)\/restore$/)) && method === 'POST') {
