@@ -110,7 +110,7 @@ const F = names => names.map((name, i) => ({ name, col: i + 1 }));
 const DATASETS = {};
 for (const m of ['2', '5', '3']) {
   DATASETS['prod' + m] = { table: 'production_records', machine: m, tab: MACHINES[m].tab, firstRow: MACHINES[m].firstRow, fields: prodFields(m), keyField: '날짜' };
-  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고']), keyField: '날짜' };
+  DATASETS['work' + m] = { table: 'workdata_records', machine: m, tab: MACHINES[m].workTab, firstRow: 3, fields: F(['날짜', '거래처', '품목', '규격', ...MACHINES[m].workFields, '비고', '작업지시번호']), keyField: '날짜' };
 }
 DATASETS.moveIn = { table: 'movements', type: 'in', tab: '입고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
 DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3, fields: F(['날짜','거래처','품목','규격','수량','비고','작업상태','작업지시번호']), keyField: '날짜' };
@@ -151,6 +151,28 @@ async function insertTop(dataset, data) {
     await client.query('COMMIT');
     return r.rows[0];
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+function workdataFromProduction(machine, data) {
+  const out = { 날짜: data['날짜'] || '', 거래처: data['거래처'] || '', 품목: data['품목'] || '', 규격: data['규격'] || '' };
+  MACHINES[machine].workFields.forEach(f => out[f] = '');
+  out['비고'] = '';
+  out['작업지시번호'] = data['작업지시번호'] || '';
+  return out;
+}
+async function ensureTodayWorkdata(machine) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const key = d => [d['날짜'], d['거래처'], d['품목'], d['규격']].join('|');
+  const prod = (await listRecords('prod' + machine)).map(r => r.data).filter(d => String(d['날짜'] || '').slice(0, 10) === today);
+  const work = (await listRecords('work' + machine)).filter(r => String(r.data['날짜'] || '').slice(0, 10) === today);
+  const queues = new Map();
+  work.forEach(r => { const k = key(r.data); if (!queues.has(k)) queues.set(k, []); queues.get(k).push(r); });
+  for (const d of prod) {
+    const queue = queues.get(key(d)) || [];
+    const matched = queue.shift();
+    if (matched) {
+      if (!matched.data['작업지시번호'] && d['작업지시번호']) await updateRecord(matched, { ...matched.data, 작업지시번호: d['작업지시번호'] });
+    } else await insertTop('work' + machine, workdataFromProduction(machine, d));
+  }
 }
 async function appendRecord(dataset, data) {
   const d = DATASETS[dataset], id = data._id || newId();
@@ -345,6 +367,7 @@ async function handleDbApi(req, res) {
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = {}; prodFields(b.machine).forEach(f => data[f.name] = ['생산량', '생산Lot', '비고'].includes(f.name) ? '' : (b[f.name] || ''));
       const row = await insertTop('prod' + b.machine, data);
+      await insertTop('work' + b.machine, workdataFromProduction(b.machine, data));
       let workOrder = null;
       if (data['작업지시번호']) {
         const woRow = await findWorkOrder(data['작업지시번호']);
@@ -383,6 +406,11 @@ async function handleDbApi(req, res) {
       prodFields(m[1]).forEach(f => { if (f.name === '생산Lot') data[f.name] = ''; else if (!['생산량', '비고'].includes(f.name)) data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
       await updateRecord(row, data);
       const oldWo = row.data['작업지시번호'] || '', newWo = data['작업지시번호'] || '';
+      const workRows = await listRecords('work' + m[1]);
+      const sameBasic = r => ['날짜','거래처','품목','규격'].every(f => String(r.data[f] || '') === String(row.data[f] || ''));
+      const linkedWork = workRows.find(r => sameBasic(r) && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
+      if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo });
+      else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data));
       const actualQty = numVal(row.data['생산량']);
       const workOrders = [];
       if (oldWo !== newWo && actualQty) {
@@ -415,6 +443,7 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/workdata' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
+      await ensureTodayWorkdata(req.query.machine);
       return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows: (await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub) });
     }
     if (p === '/api/workdata' && method === 'POST') {
@@ -429,7 +458,7 @@ async function handleDbApi(req, res) {
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = { ...row.data };
-      DATASETS['work' + m[1]].fields.forEach(f => { if (f.name !== '비고') data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
+      DATASETS['work' + m[1]].fields.forEach(f => { if (!['비고','작업지시번호'].includes(f.name)) data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
       await updateRecord(row, data);
       return send(200, { ok: true, row: row.sheet_row });
     }

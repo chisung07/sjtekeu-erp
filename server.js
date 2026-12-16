@@ -403,6 +403,7 @@ app.post('/api/production', requireAuth, async (req, res) => {
     const full = Array.from({ length: m.woCol }, (_, i) => values[i] ?? '');
     full[m.woCol - 1] = b['작업지시번호'] || '';
     await insertRowWithValues(req.session, m.tab, m.firstRow, full);
+    await insertRowWithValues(req.session, m.workTab, m.workFirstRow, [b['날짜'], b['거래처'], b['품목'], b['규격'], ...m.workFields.map(() => ''), '', b['작업지시번호'] || '']);
     res.json({ ok: true, row: m.firstRow, note: '시트 맨 위에 행이 추가됐습니다. 생산량은 목록에서 따로 입력하세요.' });
   } catch (e) { res.status(502).json({ ok: false, error: '시트에 저장하지 못했습니다: ' + e.message }); }
 });
@@ -512,8 +513,21 @@ app.put('/api/production/:machine/:row', requireAuth, async (req, res) => {
 app.get('/api/workdata', requireAuth, async (req, res) => {
   const m = MACHINES[req.query.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   try {
-    const v = await readRange(req.session, `${m.workTab}!A${m.workFirstRow}:${col(m.workCols)}${m.workFirstRow + 2000}`);
-    const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고'];
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+    const prodRows = (await readRange(req.session, `${m.tab}!A${m.firstRow}:${col(m.woCol)}${m.firstRow + 2000}`)).filter(r => String(r[0] || '').slice(0, 10) === today);
+    const workRows = (await readRange(req.session, `${m.workTab}!A${m.workFirstRow}:${col(m.workCols + 1)}${m.workFirstRow + 2000}`))
+      .map((r, i) => ({ r, row: m.workFirstRow + i })).filter(x => String(x.r[0] || '').slice(0, 10) === today);
+    const queues = new Map(), key = r => r.slice(0, 4).join('|');
+    workRows.forEach(x => { const k = key(x.r); if (!queues.has(k)) queues.set(k, []); queues.get(k).push(x); });
+    for (const r of prodRows) {
+      const matched = (queues.get(key(r)) || []).shift();
+      const wo = r[m.woCol - 1] || '';
+      if (matched) {
+        if (!matched.r[m.workCols] && wo) await sheetsClient(req.session).spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!${col(m.workCols + 1)}${matched.row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [[wo]] } });
+      } else await insertRowWithValues(req.session, m.workTab, m.workFirstRow, [r[0], r[1] || '', r[2] || '', r[3] || '', ...m.workFields.map(() => ''), '', wo]);
+    }
+    const v = await readRange(req.session, `${m.workTab}!A${m.workFirstRow}:${col(m.workCols + 1)}${m.workFirstRow + 2000}`);
+    const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고', '작업지시번호'];
     const rows = rowsToObjects(v.filter(r => r[0]), headers).map(o => ({ ...o, _sheetRow: m.workFirstRow + o._row }));
     res.json({ ok: true, machine: req.query.machine, fields: m.workFields, rows });
   } catch (e) { res.status(502).json({ ok: false, error: '작업데이터를 읽지 못했습니다: ' + e.message }); }
@@ -522,7 +536,7 @@ app.post('/api/workdata', requireAuth, async (req, res) => {
   const m = MACHINES[req.body.machine]; if (!m) return res.status(400).json({ ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
   const b = req.body;
   if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
-  const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고'];
+  const headers = ['날짜', '거래처', '품목', '규격', ...m.workFields, '비고', '작업지시번호'];
   const values = headers.map(h => b[h] || '');
   try {
     await insertRowWithValues(req.session, m.workTab, m.workFirstRow, values);
@@ -545,10 +559,10 @@ app.put('/api/workdata/:machine/:row', requireAuth, async (req, res) => {
   if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return res.status(400).json({ ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
   try {
     const sheets = sheetsClient(req.session);
-    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols)}${row}` })).data.values?.[0] || [];
-    const headers = ['날짜','거래처','품목','규격', ...m.workFields, '비고'];
-    const values = headers.map((h, i) => h === '비고' ? (cur[i] || '') : (b[h] ?? cur[i] ?? ''));
-    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
+    const cur = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols + 1)}${row}` })).data.values?.[0] || [];
+    const headers = ['날짜','거래처','품목','규격', ...m.workFields, '비고', '작업지시번호'];
+    const values = headers.map((h, i) => ['비고','작업지시번호'].includes(h) ? (cur[i] || '') : (b[h] ?? cur[i] ?? ''));
+    await sheets.spreadsheets.values.update({ spreadsheetId: SHEET_ID, range: `${m.workTab}!A${row}:${col(m.workCols + 1)}${row}`, valueInputOption: 'USER_ENTERED', requestBody: { values: [values] } });
     res.json({ ok: true, row });
   } catch (e) { res.status(502).json({ ok: false, error: '수정하지 못했습니다: ' + e.message }); }
 });
