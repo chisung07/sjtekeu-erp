@@ -28,7 +28,7 @@ const newId = () => crypto.randomUUID();
 function col(n) { let s = ''; while (n > 0) { n -= 1; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); } return s; }
 function norm(v) {
   if (Array.isArray(v)) return v.map(norm);
-  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])]));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).filter(k => k !== '_prodId').sort().map(k => [k, norm(v[k])]));
   if (v === null || v === undefined) return '';
   if (typeof v === 'boolean') return v ? 'Y' : '';
   return String(v).trim();
@@ -172,16 +172,24 @@ function workdataFromProduction(machine, data, prodId) {
 async function ensureTodayWorkdata(machine) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
   const key = d => [String(d['날짜'] || '').slice(0, 10), d['거래처'], String(d['품목'] || '').replace(/\(1차\)$/, ''), d['규격']].join('|');
-  const prod = (await listRecords('prod' + machine)).map(r => r.data).filter(d => String(d['날짜'] || '').slice(0, 10) === today);
+  const prodRows = (await listRecords('prod' + machine)).filter(r => String(r.data['날짜'] || '').slice(0, 10) === today);
   const work = (await listRecords('work' + machine)).filter(r => String(r.data['날짜'] || '').slice(0, 10) === today);
   const queues = new Map();
   work.forEach(r => { const k = key(r.data); if (!queues.has(k)) queues.set(k, []); queues.get(k).push(r); });
-  for (const d of prod) {
+  for (const prodRow of prodRows) {
+    const d = prodRow.data;
     const queue = queues.get(key(d)) || [];
-    const matched = queue.shift();
+    // 이미 이 작업일보에 연결된 작업데이터를 먼저 짝짓고, 없으면 순서대로 짝짓는다.
+    let matchedIndex = queue.findIndex(r => r.data._prodId === prodRow.id);
+    if (matchedIndex < 0) matchedIndex = queue.findIndex(r => !r.data._prodId);
+    const matched = matchedIndex >= 0 ? queue.splice(matchedIndex, 1)[0] : null;
     if (matched) {
-      if (!matched.data['작업지시번호'] && d['작업지시번호']) await updateRecord(matched, { ...matched.data, 작업지시번호: d['작업지시번호'] });
-    } else await insertTop('work' + machine, workdataFromProduction(machine, d));
+      const patch = { ...matched.data };
+      let changed = false;
+      if (!patch['작업지시번호'] && d['작업지시번호']) { patch['작업지시번호'] = d['작업지시번호']; changed = true; }
+      if (!patch._prodId) { patch._prodId = prodRow.id; changed = true; }
+      if (changed) await updateRecord(matched, patch);
+    } else await insertTop('work' + machine, workdataFromProduction(machine, d, prodRow.id));
   }
 }
 async function appendRecord(dataset, data) {
@@ -430,9 +438,9 @@ async function handleDbApi(req, res) {
       const oldWo = row.data['작업지시번호'] || '', newWo = data['작업지시번호'] || '';
       const workRows = await listRecords('work' + m[1]);
       const sameBasic = r => String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10) && String(r.data['거래처'] || '') === String(row.data['거래처'] || '') && String(r.data['품목'] || '').replace(/\(1차\)$/, '') === String(row.data['품목'] || '').replace(/\(1차\)$/, '') && String(r.data['규격'] || '') === String(row.data['규격'] || '');
-      const linkedWork = workRows.find(r => sameBasic(r) && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
+      const linkedWork = workRows.find(r => r.data._prodId === row.id) || workRows.find(r => sameBasic(r) && !r.data._prodId && (r.data['작업지시번호'] === oldWo && oldWo || !r.data['작업지시번호']));
       if (linkedWork) await updateRecord(linkedWork, { ...linkedWork.data, 날짜: data['날짜'], 거래처: data['거래처'], 품목: data['품목'], 규격: data['규격'], 작업지시번호: newWo });
-      else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data));
+      else if (newWo) await insertTop('work' + m[1], workdataFromProduction(m[1], data, row.id));
       const rawQty = numVal(row.data['생산량']);
       const oldActualQty = stageOf(row.data, m[1]) === '1차' ? 0 : rawQty;
       const newActualQty = stageOf(data, m[1]) === '1차' ? 0 : rawQty;
@@ -467,11 +475,16 @@ async function handleDbApi(req, res) {
       await deleteRecord(row);
       const workRows = await listRecords('work' + m[1]);
       const normItem = v => String(v || '').replace(/\(1차\)$/, '');
+      const matchingWork = workRows.filter(r => !r.data._prodId
+        && String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10)
+        && r.data['거래처'] === row.data['거래처'] && normItem(r.data['품목']) === normItem(row.data['품목'])
+        && r.data['규격'] === row.data['규격']
+        && (!row.data['작업지시번호'] || !r.data['작업지시번호'] || r.data['작업지시번호'] === row.data['작업지시번호']));
+      const isEmptyWork = r => MACHINES[m[1]].workFields.every(f => !String(r.data[f] || '').trim()) && !String(r.data['비고'] || '').trim();
+      // 연결 ID가 없는 옛 행은 값 적힌 작업데이터를 지우지 않도록 빈 행을 먼저 지운다.
       const linked = workRows.find(r => r.data._prodId === row.id)
-        || workRows.find(r => String(r.data['날짜'] || '').slice(0, 10) === String(row.data['날짜'] || '').slice(0, 10)
-          && r.data['거래처'] === row.data['거래처'] && normItem(r.data['품목']) === normItem(row.data['품목'])
-          && r.data['규격'] === row.data['규격']
-          && (!row.data['작업지시번호'] || !r.data['작업지시번호'] || r.data['작업지시번호'] === row.data['작업지시번호']));
+        || matchingWork.find(isEmptyWork)
+        || matchingWork[0];
       if (linked) await deleteRecord(linked);
       if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
       if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
@@ -762,8 +775,9 @@ async function pullDataset(sheets, name, ds) {
       continue;
     }
     if (sheetChanged) {
+      const merged = db.data && db.data._prodId ? { ...sr.data, _prodId: db.data._prodId } : sr.data;
       await q(`UPDATE ${ds.table} SET data=$2, sheet_row=$3, deleted_at=NULL, version=version+1, updated_at=now() WHERE id=$1`,
-        [sr.id, JSON.stringify(sr.data), sr.sheetRow]);
+        [sr.id, JSON.stringify(merged), sr.sheetRow]);
       await saveSnapshot(name, sr.id, ds.tab, sr.sheetRow, sr.data);
     } else if (!db.deleted_at && db.sheet_row !== sr.sheetRow && !dbChanged) {
       await q(`UPDATE ${ds.table} SET sheet_row=$2 WHERE id=$1`, [sr.id, sr.sheetRow]);
