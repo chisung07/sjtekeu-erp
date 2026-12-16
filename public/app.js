@@ -870,7 +870,7 @@ function rajiItems(){
   return [...waiting,...rest];
 }
 async function rajiPage(){
-  rajiData=await api('/api/raji');
+  rajiData=await api('/api/raji?ts='+Date.now());
   if(!rajiDraft) restoreRajiDraft();
   if(!rajiDraft){
     const open=rajiOpenOrders()[0], first=rajiItems()[0];
