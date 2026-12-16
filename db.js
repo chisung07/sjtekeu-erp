@@ -461,14 +461,14 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, bom: deducted, workOrder: wo });
     }
     if ((m = p.match(/^\/api\/(production|workdata)\/(\d)\/(\d+)\/note$/)) && method === 'PATCH') {
-      const row = await getByRow((m[1] === 'production' ? 'prod' : 'work') + m[2], m[3]);
+      const row = await getForDelete((m[1] === 'production' ? 'prod' : 'work') + m[2], m[3], req.query.id);
       if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       await updateRecord(row, { ...row.data, 비고: String(b.note || '') });
       return send(200, { ok: true });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'PUT') {
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
-      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = await getForDelete('prod' + m[1], m[2], req.query.id); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       const data = { ...row.data };
       prodFields(m[1]).forEach(f => { if (f.name === '생산Lot') data[f.name] = ''; else if (!['생산량', '비고'].includes(f.name)) data[f.name] = b[f.name] ?? data[f.name] ?? ''; });
       await updateRecord(row, data);
@@ -540,7 +540,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row, id: row.id });
     }
     if ((m = p.match(/^\/api\/workdata\/(\d)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
-      const row = method === 'DELETE' ? await getForDelete('work' + m[1], m[2], req.query.id) : await getByRow('work' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = await getForDelete('work' + m[1], m[2], req.query.id); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['날짜'] || !b['거래처'] || !b['품목'] || !b['규격']) return send(400, { ok: false, error: '날짜·거래처·품목·규격은 필수입니다.' });
       const data = { ...row.data };
