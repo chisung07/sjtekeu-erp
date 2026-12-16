@@ -753,6 +753,7 @@ function cellData(v) {
 }
 function sheetValue(data, field, ds) {
   let v = data[field.name];
+  if (field.name === '공정' && !v) v = stageOf(data, ds.machine);
   if (ds.raji) {
     if (['lotRanges', 'defects', 'measures'].includes(field.name)) v = JSON.stringify(v || (field.name === 'measures' ? {} : []));
     if (['체크리스트작성', '성적서작성'].includes(field.name)) v = v ? 'Y' : '';
@@ -891,7 +892,8 @@ async function pushDataset(sheets, name, ds) {
   for (const r of dbRows) {
     const sn = snap.get(r.id);
     const isNew = !sheetById.has(r.id);
-    if (!isNew && sn && sameData(r.data, sn.data) && sn.sheet_row === r.sheet_row) continue;
+    const sheetStage = sheetById.get(r.id) ? sheetById.get(r.id).data['공정'] : '';
+    if (!isNew && sn && sameData(r.data, sn.data) && sn.sheet_row === r.sheet_row && (sheetStage || '') === (stageOf(r.data, ds.machine) || '')) continue;
     const cells = ds.fields.map(f => ({ col: f.col, value: sheetValue(r.data, f, ds) }));
     cells.push({ col: ID_COL, value: r.id });
     cells.sort((a, b) => a.col - b.col);
