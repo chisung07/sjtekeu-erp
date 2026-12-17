@@ -403,6 +403,27 @@ async function handleDbApi(req, res) {
     }
     if (p === '/api/recipes' && method === 'GET')
       return send(200, { ok: true, rows: (await listRecords('recipes')).map(pub) });
+    if (p === '/api/recipes' && method === 'POST') {
+      const data = { 품목: b['품목'] || '', 제품규격: b['제품규격'] || '', 알루미늄규격: b['알루미늄규격'] || '', 유리섬유규격: b['유리섬유규격'] || '', 필름규격: b['필름규격'] || '' };
+      const row = await insertTop('recipes', data);
+      return send(200, { ok: true, row: pub(row) });
+    }
+    if ((m = p.match(/^\/api\/recipes\/(\d+)$/)) && method === 'PUT') {
+      const row = await getByRow('recipes', m[1]); if (!row) return send(404, { ok: false, error: '레시피를 찾지 못했습니다.' });
+      const data = { ...row.data, 품목: b['품목'] ?? row.data['품목'], 제품규격: b['제품규격'] ?? row.data['제품규격'], 알루미늄규격: b['알루미늄규격'] ?? '', 유리섬유규격: b['유리섬유규격'] ?? '', 필름규격: b['필름규격'] ?? '' };
+      await updateRecord(row, data);
+      return send(200, { ok: true });
+    }
+    if ((m = p.match(/^\/api\/recipes\/(\d+)$/)) && method === 'DELETE') {
+      const row = await getByRow('recipes', m[1]); if (!row) return send(404, { ok: false, error: '레시피를 찾지 못했습니다.' });
+      await deleteRecord(row);
+      return send(200, { ok: true });
+    }
+    if (p === '/api/export' && method === 'GET') {
+      const out = {};
+      for (const name of Object.keys(DATASETS)) out[name] = (await listRecords(name)).map(pub);
+      return send(200, { ok: true, data: out });
+    }
     if (p === '/api/categories' && method === 'GET') {
       const out = { ok: true };
       for (const key of ['in', 'out']) {

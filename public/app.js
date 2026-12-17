@@ -288,7 +288,7 @@ function syncBlockHtml(){
 window.openBackup=async()=>{
   const d=await api('/api/backup');
   openModal(`<h3>백업·복구</h3><p style="color:#667085">DB 전체를 백업합니다. 복구는 지워진 행만 되살리고 현재 값은 덮지 않습니다.</p>
-  <button class="primary" onclick="createBackup()">지금 백업</button>
+  <button class="primary" onclick="createBackup()">지금 백업</button> <button onclick="downloadExcel()">엑셀 다운로드</button>
   ${(d.backups||[]).map(x=>`<div class="sync-conflict">${new Date(x.createdAt).toLocaleString('ko-KR')} · ${esc(x.note||'')} · ${x.records}건 <button onclick="restoreBackup(${x.id})">복구</button></div>`).join('')||'<p>백업이 없습니다.</p>'}
   <button type="button" onclick="closeModal()">닫기</button>`);
 };
@@ -498,7 +498,7 @@ function masterPage(){
   const card=([title,key])=>{ const arr=lists[key]||(key==='설비'?['2호기','3호기','5호기']:[]); return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
     <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
-  const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}</td><td>${esc(r['유리섬유규격'])}</td><td>${esc(r['필름규격'])}</td></tr>`).join('');
+  const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}</td><td>${esc(r['유리섬유규격'])}</td><td>${esc(r['필름규격'])}</td></tr>`.replace('</tr>',`<td><button onclick=\"editRecipe(${r._sheetRow})\">수정</button> <button onclick=\"deleteRecipe(${r._sheetRow})\">삭제</button></td></tr>`)).join('');
   const catCard=(title,key,data)=>`<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${(data.categories||[]).length}개</span></div>
     <div class="chips">${(data.categories||[]).map(v=>`<span class="chip cat-chip" title="규격 보기·수정" onclick="openCategorySpecs('${key}','${esc(v).replace(/'/g,"\\'")}')">${esc(v)}<span class="cat-spec-count">${((data.specs||{})[v]||[]).length}</span><button class="chip-x" title="구분 삭제" onclick="event.stopPropagation();deleteCategory('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-cat-${key}" placeholder="새 ${title} 입력" onkeydown="if(event.key==='Enter')addCategory('${key}')"><button onclick="addCategory('${key}')">추가</button></div>
@@ -507,9 +507,9 @@ function masterPage(){
   if(state.masterTab==='categories') return `<h2>기준정보</h2>${subTabs}<div class="master-grid master-cat-grid">${catCard('입고구분','in',categories.in)}${catCard('출고구분','out',categories.out)}</div>`;
   return `<h2>기준정보</h2>${subTabs}<p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2 거래처·규격은 알루미늄 목록을 함께 씁니다.</p>
   <div class="master-grid">${secs.map(card).join('')}</div>
-  <h3 style="margin-top:28px">자재 레시피 (품목+제품규격 기준 자동 채우기)</h3>
-  <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피 추가·수정·삭제는 작업일보 시트의 레시피 탭에서 하세요.</p>
-  <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th></tr></thead><tbody>${recipeRows||'<tr><td>레시피가 없습니다.</td></tr>'}</tbody></table></div>`;
+  <h3 style="margin-top:28px">자재 레시피 <button onclick="addRecipe()">+ 레시피 추가</button> (품목+제품규격 기준 자동 채우기)</h3>
+  <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피는 여기서 추가·수정·삭제합니다. 예외 작업은 레시피를 바꾸지 마세요.</p>
+  <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th><th>관리</th></tr></thead><tbody>${recipeRows||'<tr><td>레시피가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 function syncCategoryCache(){ patchCache('/api/categories',v=>{ v.in=categories.in; v.out=categories.out; }); }
 window.addCategory=key=>{
@@ -1190,3 +1190,18 @@ window.saveRaji=()=>{
 window.printRaji=()=>{ document.body.classList.add('printing'); window.print(); setTimeout(()=>document.body.classList.remove('printing'),500); };
 
 init();
+
+window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={prod2:'2호기',work2:'2호기데이터',prod5:'5호기',work5:'5호기데이터',prod3:'3호기',work3:'3호기데이터',moveIn:'입고',moveOut:'출고',workorders:'작업지시',inspections:'설비점검',recipes:'레시피',raji:'성적서'};
+  for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
+    const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(names[k]||k)+'.csv'; a.click(); } };
+window.editRecipe=row=>{ const r=recipes.find(x=>x._sheetRow===row)||{}; const 품목=prompt('품목',r['품목']||''); if(품목===null) return;
+  const 제품규격=prompt('제품규격',r['제품규격']||''); if(제품규격===null) return;
+  const 알루미늄규격=prompt('알루미늄 규격',r['알루미늄규격']||''); if(알루미늄규격===null) return;
+  const 유리섬유규격=prompt('유리섬유 규격',r['유리섬유규격']||''); if(유리섬유규격===null) return;
+  const 필름규격=prompt('필름 규격',r['필름규격']||''); if(필름규격===null) return;
+  optimisticSave(()=>api('/api/recipes/'+row,{method:'PUT',body:JSON.stringify({품목,제품규격,알루미늄규격,유리섬유규격,필름규격}),keepCache:true}),null,['/api/recipes']); };
+window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return; optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),null,['/api/recipes']); };
+window.addRecipe=()=>{ const 품목=prompt('품목'); if(!품목) return; const 제품규격=prompt('제품규격'); if(제품규격===null) return;
+  const 알루미늄규격=prompt('알루미늄 규격')||''; const 유리섬유규격=prompt('유리섬유 규격')||''; const 필름규격=prompt('필름 규격')||'';
+  optimisticSave(()=>api('/api/recipes',{method:'POST',body:JSON.stringify({품목,제품규격,알루미늄규격,유리섬유규격,필름규격}),keepCache:true}),null,['/api/recipes']); };
