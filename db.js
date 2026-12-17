@@ -146,7 +146,10 @@ async function q_(d, dataset, text) {
     AND data::text ILIKE $2 ORDER BY sheet_row ASC NULLS LAST, created_at ASC LIMIT 500`, [dataset, '%' + text + '%']);
   return r.rows;
 }
-const pub = row => ({ ...row.data, _id: row.id, _sheetRow: row.sheet_row });
+const pub = row => { const o = { ...row.data, _id: row.id, _sheetRow: row.sheet_row };
+  // ALGC 등 2차가 없는 품목의 옛 행에 잘못 남은 '1차' 거래처 표시는 내보내지 않는다.
+  if (o['품목'] && !String(o['품목']).includes('ALGCPE') && String(o['알루미늄거래처'] || '').trim() === '1차') o['알루미늄거래처'] = '';
+  return o; };
 async function getByRow(dataset, sheetRow) {
   const d = DATASETS[dataset];
   const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND sheet_row=$2 AND deleted_at IS NULL`, [dataset, Number(sheetRow)]);
@@ -331,10 +334,12 @@ async function completeWorkOrderShipment(number, date) {
 const bomQty = qty => Math.floor((Number(qty) || 0) / 1000) * 1000;
 function stageOf(o, machine) {
   if (!o || String(machine) === '3') return '';
-  if (o['공정']) return o['공정'];
-  if (String(o['품목'] || '').includes('(1차)')) return '1차';
-  if (String(o['알루미늄거래처'] || '').trim() === '1차') return '2차';
-  return '';
+  const item = String(o['품목'] || '');
+  if (item.includes('(1차)') || /1차$/.test(item)) return '1차';
+  // 1차·2차로 나눠 작업하는 품목은 ALGCPE 계열뿐이다. ALGC·ALPE 등은 2차가 없어
+  // 옛 행에 공정 '2차'나 알루미늄거래처 '1차'가 잘못 남아 있어도 단일 공정으로 본다.
+  if (!item.includes('ALGCPE')) return '';
+  return '2차';
 }
 function bomMaterials(machine, o) {
   const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
