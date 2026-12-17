@@ -136,6 +136,16 @@ async function listRecordsMonth(dataset, month) {
     AND substring(COALESCE(data->>'날짜',''),1,7)=$2 ORDER BY sheet_row ASC NULLS LAST, created_at ASC LIMIT 2000`, [dataset, month]);
   return r.rows;
 }
+async function searchRecords(dataset, q) {
+  const d = DATASETS[dataset];
+  const r = await q_(d, dataset, q);
+  return r;
+}
+async function q_(d, dataset, text) {
+  const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND deleted_at IS NULL
+    AND data::text ILIKE $2 ORDER BY sheet_row ASC NULLS LAST, created_at ASC LIMIT 500`, [dataset, '%' + text + '%']);
+  return r.rows;
+}
 const pub = row => ({ ...row.data, _id: row.id, _sheetRow: row.sheet_row });
 async function getByRow(dataset, sheetRow) {
   const d = DATASETS[dataset];
@@ -509,7 +519,8 @@ async function handleDbApi(req, res) {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
       const limit = Math.min(2000, Math.max(10, Number(req.query.limit) || 2000));
       const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : '';
-      return send(200, { ok: true, machine: req.query.machine, rows: (month ? await listRecordsMonth('prod' + req.query.machine, month) : await listRecords('prod' + req.query.machine, limit)).map(pub) });
+      const text = String(req.query.q || '').trim();
+      return send(200, { ok: true, machine: req.query.machine, rows: (text ? await searchRecords('prod' + req.query.machine, text) : month ? await listRecordsMonth('prod' + req.query.machine, month) : await listRecords('prod' + req.query.machine, limit)).map(pub) });
     }
     if (p === '/api/production' && method === 'POST') {
       if (!MACHINES[b.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
@@ -605,7 +616,8 @@ async function handleDbApi(req, res) {
     if (p === '/api/workdata' && method === 'GET') {
       if (!MACHINES[req.query.machine]) return send(400, { ok: false, error: 'machine은 2, 5, 3 중 하나입니다.' });
       const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : '';
-      const workRows = month ? await listRecordsMonth('work' + req.query.machine, month) : await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)));
+      const text = String(req.query.q || '').trim();
+      const workRows = text ? await searchRecords('work' + req.query.machine, text) : month ? await listRecordsMonth('work' + req.query.machine, month) : await listRecords('work' + req.query.machine, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)));
       const prodById = new Map((await listRecords('prod' + req.query.machine)).map(r => [r.id, r.data]));
       const rows = workRows.map(r => { const o = pub(r); if (o._prodId && prodById.has(o._prodId)) o['공정'] = stageOf(prodById.get(o._prodId), req.query.machine); return o; });
       return send(200, { ok: true, machine: req.query.machine, fields: MACHINES[req.query.machine].workFields, rows });
@@ -629,7 +641,8 @@ async function handleDbApi(req, res) {
     if (p === '/api/movements' && method === 'GET') {
       const ds = req.query.type === 'out' ? 'moveOut' : 'moveIn';
       const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : '';
-      const rows = (month ? await listRecordsMonth(ds, month) : await listRecords(ds, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub).filter(r => r['날짜'])
+      const text = String(req.query.q || '').trim();
+      const rows = (text ? await searchRecords(ds, text) : month ? await listRecordsMonth(ds, month) : await listRecords(ds, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub).filter(r => r['날짜'])
         .sort((a, c) => String(c['날짜']).localeCompare(String(a['날짜'])) || c._sheetRow - a._sheetRow);
       return send(200, { ok: true, type: req.query.type || 'in', rows });
     }
