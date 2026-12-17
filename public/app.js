@@ -916,7 +916,7 @@ function rajiItems(){
 async function rajiPage(){
   rajiData=await api('/api/raji?ts='+Date.now());
   if(!rajiDraft) restoreRajiDraft();
-  if(rajiDraft){ const rec=(rajiData.records||[]).find(x=>(rajiDraft.id&&x.id===rajiDraft.id)||(rajiDraft.작업지시번호&&x['작업지시번호']===rajiDraft.작업지시번호)); if(rec&&hasRajiContent(rec)&&(!rajiDraft.id||rajiDraft.id===rec.id)){ rajiDraft=JSON.parse(JSON.stringify(rec)); rajiSaved=true; rajiSelectedKey='rec:'+rec.id; } }
+  if(rajiDraft){ const rec=(rajiData.records||[]).find(x=>(rajiDraft.id&&x.id===rajiDraft.id)||(rajiDraft.작업지시번호&&x['작업지시번호']===rajiDraft.작업지시번호)); if(rajiSaved&&rec&&hasRajiContent(rec)&&(!rajiDraft.id||rajiDraft.id===rec.id)){ rajiDraft=JSON.parse(JSON.stringify(rec)); rajiSaved=true; rajiSelectedKey='rec:'+rec.id; } }
   if(!rajiDraft){
     const open=rajiOpenOrders()[0], first=rajiItems()[0];
     if(open){
