@@ -2,7 +2,7 @@
    Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다.
    라지성적서는 출고 전 작업지시를 기준으로 표시한다. */
 const $=s=>document.querySelector(s);
-let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories'};
+let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories', month:''};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
 const apiCache=new Map(); const API_TTL=120000;
 // 저장 후에는 관련 목록 캐시만 지운다 (전부 지우면 메뉴 이동·목록 재조회가 전부 시트 왕복이 된다)
@@ -200,6 +200,8 @@ document.addEventListener('keydown',e=>{
   }
 });
 let curRows={}, curList={rows:[], rowHtml:null};
+function monthBox(){ return `<span class="search"><input type="month" value="${state.month||''}" onchange="setMonth(this.value)" aria-label="월 선택">${state.month?'<button onclick="setMonth(\'\')">최근으로</button>':''}</span>`; }
+window.setMonth=v=>{ state.month=v||''; render(); };
 function searchBox(ph){ return `<span class="search"><input id="search" placeholder="${ph}" oninput="onSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span>`; }
 window.onSearch=q=>{
   q=String(q||'').trim().toLowerCase();
@@ -240,7 +242,7 @@ async function init(){
   recipes=rec.rows||[]; if(cat) categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
   render();
   // 메뉴를 눌렀을 때 바로 뜨도록 작업일보·작업데이터·입출고를 뒤에서 미리 불러온다.
-  setTimeout(()=>{ ['2','5','3'].forEach(m=>{ api(`/api/production?machine=${m}&limit=500`).catch(()=>{}); api(`/api/workdata?machine=${m}&limit=500`).catch(()=>{}); });
+  setTimeout(()=>{ ['2','5','3'].forEach(m=>{ api(`/api/production?machine=${m}&limit=500${state.month?'&month='+state.month:''}`).catch(()=>{}); api(`/api/workdata?machine=${m}&limit=500${state.month?'&month='+state.month:''}`).catch(()=>{}); });
   api('/api/movements?type=in&limit=500').catch(()=>{}); api('/api/movements?type=out&limit=500').catch(()=>{}); }, 1500);
 }
 const SIDE_ICONS={
@@ -293,7 +295,7 @@ window.openBackup=async()=>{
   <button type="button" onclick="closeModal()">닫기</button>`);
 };
 window.createBackup=async()=>{ await api('/api/backup',{method:'POST',body:JSON.stringify({note:'수동 백업'})}); openBackup(); };
-window.deleteOldData=async()=>{ if(!confirm('2026-01-01부터 2026-12-14까지 작업일보·작업데이터·입고·출고 기록을 지울까요? 먼저 백업합니다.')) return;
+window.deleteOldData=async()=>{
   await api('/api/backup',{method:'POST',body:JSON.stringify({note:'2026-01-01~12-14 삭제 전 백업'})});
   const r=await api('/api/admin/delete-production',{method:'POST',body:JSON.stringify({from:'2026-01-01',to:'2026-12-14'})});
   apiCache.clear(); closeModal(); render();
@@ -404,30 +406,30 @@ const sortSetRows=rows=>rows.sort((a,b)=>String(b['날짜']||'').slice(0,10).loc
 async function machinePage(){
   const m=state.machine, name=M[m].name;
   if(state.tab==='work') return workPage(m);
-  const d=await api(`/api/production?machine=${m}&limit=500`); sortSetRows(d.rows);
+  const d=await api(`/api/production?machine=${m}&limit=500${state.month?'&month='+state.month:''}`); sortSetRows(d.rows);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const specKey=c.replace(/Lot$/,'규격'); const rec=recipes.find(x=>x['품목']===r['품목']&&x['제품규격']===r['규격'])||recipes.find(x=>x['품목']===String(r['품목']||'').replace(/\(1차\)$/,'')&&x['제품규격']===r['규격']); const is2=m!=='3'&&!String(r['품목']||'').includes('(1차)')&&String(r['알루미늄거래처']||'').trim()==='1차'; const spec=c.endsWith('Lot')&&!(is2&&specKey==='유리섬유규격')?((r[specKey]&&r[specKey]!=='1차 반제품')?r[specKey]:(rec?rec[specKey]||'':'')):''; const stage=c==='품목'&&m!=='3'?(String(r['품목']||'').includes('(1차)')?'1차':String(r['알루미늄거래처']||'').trim()==='1차'?'2차':''):''; return `<td>${esc(r[c])}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${monthBox()}${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
-  <p>최근 100건만 표시합니다. 검색하면 최근 500건에서 찾습니다.</p></div>`;
+  <p>${state.month?state.month+' 기록을 표시합니다.':'최근 100건만 표시합니다. 이전 기록은 월을 선택하세요.'}</p></div>`;
 }
 window.setTab=t=>{ state.tab=t; render(); };
 async function workPage(m){
-  const name=M[m].name, d=await api(`/api/workdata?machine=${m}&limit=500`); sortSetRows(d.rows);
+  const name=M[m].name, d=await api(`/api/workdata?machine=${m}&limit=500${state.month?'&month='+state.month:''}`); sortSetRows(d.rows);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td><input class="work-inline" value="${esc(r[f])}" aria-label="${f}" style="width:92px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveWorkField('${m}',${r._sheetRow},'${f}',this.value,'${r._id||''}');focusNextWorkInput(this);}" onblur="saveWorkField('${m}',${r._sheetRow},'${f}',this.value,'${r._id||''}')"></td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>${monthBox()}${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 async function movementsPage(type){
-  const d=await api(`/api/movements?type=${type}&limit=500`);
+  const d=await api(`/api/movements?type=${type}&limit=500${state.month?'&month='+state.month:''}`);
   const label=type==='in'?'입고':'출고';
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${type==='out'?`<td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>`:''}<td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
+  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${monthBox()}${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}</div>
   <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
