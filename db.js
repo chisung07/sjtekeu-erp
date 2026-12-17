@@ -425,7 +425,7 @@ async function handleDbApi(req, res) {
       const out = { ok: true };
       for (const key of ['in', 'out']) {
         const doc = await getDoc('categories', 'cat_' + key, 'cat_' + key);
-        out[key] = doc && (doc.data.categories||[]).length ? { ...doc.data, source: 'db' } : { ...CATEGORY_FALLBACK[key], source: 'fallback' };
+        out[key] = { categories: [...new Set([...(CATEGORY_FALLBACK[key].categories||[]), ...((doc&&doc.data.categories)||[])])], specs: { ...CATEGORY_FALLBACK[key].specs, ...((doc&&doc.data.specs)||{}) }, source: 'db' };
       }
       const outRows = await listRecords('moveout');
       const countBy = (rows, field) => { const c = {}; rows.forEach(r => { const v = r.data[field]; if (v) c[v] = (c[v] || 0) + 1; }); return c; };
