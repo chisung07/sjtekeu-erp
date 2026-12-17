@@ -165,7 +165,7 @@ body.dark .raji-row:hover{background:#173a5e}
   body.printing .paper{box-shadow:none}
   @page{size:A4 landscape;margin:0}
   @page checklist{size:A4 portrait;margin:0}
-  body.printing-checklist .paper{page:checklist;padding:12mm 19mm} body.printing-checklist .paper-table td,body.printing-checklist .paper-table th{padding:3px 8px}
+  body.printing-checklist .paper{page:checklist;padding:12mm 19mm;height:auto;min-height:0} body.printing-checklist .paper-table td,body.printing-checklist .paper-table th{padding:3px 8px;height:24px} body.printing-checklist .main,body.printing-checklist .raji-grid,body.printing-checklist .print-area{height:auto;min-height:0;margin:0;padding:0}
 }
 
 /* 라지성적서 체크리스트 (시안 기준) */
