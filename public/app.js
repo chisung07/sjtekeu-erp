@@ -649,8 +649,8 @@ window.openProdForm=(m,row,copy,preset)=>{
   refreshStockLines(form);
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
-  const stage=m==='3'?'':(String(b['품목']||'').includes('(1차)')?'1차':'2차'); delete b['공정'];
-  if(stage==='1차'){ if(!b['품목'].includes('(1차)')) b['품목']+='(1차)'; if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
+  const stage=m==='3'?'':((String(b['품목']||'').includes('(1차)')||/1차$/.test(String(b['품목']||'')))?'1차':String(b['품목']||'').includes('ALGCPE')?'2차':''); delete b['공정'];
+  if(stage==='1차'){ if(!b['품목'].includes('(1차)')&&!/1차$/.test(b['품목'])) b['품목']+='(1차)'; if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
   else if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; }
   else if(m!=='3'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
   const baseItem=b['품목'].replace(/\(1차\)$/,'');
