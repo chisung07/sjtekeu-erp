@@ -498,7 +498,7 @@ function masterPage(){
   const card=([title,key])=>{ const arr=lists[key]||(key==='설비'?['2호기','3호기','5호기']:[]); return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
     <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
-  const missingRecipeItems=(lists['품목']||[]).filter(v=>!recipes.some(r=>r['품목']===v)); const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}</td><td>${esc(r['유리섬유규격'])}</td><td>${esc(r['필름규격'])}</td></tr>`.replace('</tr>',`<td><button onclick=\"editRecipe(${r._sheetRow})\">수정</button> <button onclick=\"deleteRecipe(${r._sheetRow})\">삭제</button></td></tr>`)).join('');
+  const missingRecipeItems=(lists['품목']||[]).filter(v=>!recipes.some(r=>r['품목']===v)); const recipeRows=recipes.map(r=>`<tr><td>${esc(r['품목'])}</td><td>${esc(r['제품규격'])}</td><td>${esc(r['알루미늄규격'])}${r['알루미늄거래처']?`<div class="cell-sub">${esc(r['알루미늄거래처'])}</div>`:''}</td><td>${esc(r['유리섬유규격'])}${r['유리섬유거래처']?`<div class="cell-sub">${esc(r['유리섬유거래처'])}</div>`:''}</td><td>${esc(r['필름규격'])}${r['필름거래처']?`<div class="cell-sub">${esc(r['필름거래처'])}</div>`:''}</td></tr>`.replace('</tr>',`<td><button onclick=\"editRecipe(${r._sheetRow})\">수정</button> <button onclick=\"deleteRecipe(${r._sheetRow})\">삭제</button></td></tr>`)).join('');
   const catCard=(title,key,data)=>`<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${(data.categories||[]).length}개</span></div>
     <div class="chips">${(data.categories||[]).map(v=>`<span class="chip cat-chip" title="규격 보기·수정" onclick="openCategorySpecs('${key}','${esc(v).replace(/'/g,"\\'")}')">${esc(v)}<span class="cat-spec-count">${((data.specs||{})[v]||[]).length}</span><button class="chip-x" title="구분 삭제" onclick="event.stopPropagation();deleteCategory('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-cat-${key}" placeholder="새 ${title} 입력" onkeydown="if(event.key==='Enter')addCategory('${key}')"><button onclick="addCategory('${key}')">추가</button></div>
@@ -599,7 +599,7 @@ window.openProdForm=(m,row,copy,preset)=>{
       ||recipes.find(r=>r['품목']===base+'(1차)' && r['제품규격']===spec)
       ||recipes.find(r=>r['품목']===base && r['제품규격']===spec);
     const set=(name,val)=>{ const el=form.querySelector(`[name="${name}"]`); if(el) el.value=val||''; };
-    if(rec){ set('알루미늄규격',rec['알루미늄규격']); set('유리섬유규격',rec['유리섬유규격']); set('필름규격',rec['필름규격']); set('필름1규격',rec['필름규격']); }
+    if(rec){ set('알루미늄규격',rec['알루미늄규격']); set('유리섬유규격',rec['유리섬유규격']); set('필름규격',rec['필름규격']); set('필름1규격',rec['필름규격']); if(rec['알루미늄거래처']) set('알루미늄거래처',rec['알루미늄거래처']); if(rec['유리섬유거래처']) set('유리섬유거래처',rec['유리섬유거래처']); if(rec['필름거래처']){ set('필름거래처',rec['필름거래처']); set('필름1거래처',rec['필름거래처']); } }
     
     
     refreshStockLines(form);
@@ -1196,7 +1196,7 @@ window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={p
     const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(names[k]||k)+'.csv'; a.click(); } };
 window.openRecipeForm=(row,item)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{품목:item||''}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
-  openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유규격','유리섬유 규격')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
+  openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄거래처','알루미늄 거래처')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유거래처','유리섬유 거래처')}${f('유리섬유규격','유리섬유 규격')}${f('필름거래처','필름 거래처')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
 window.submitRecipe=(e,row)=>{ e.preventDefault(); const b=formData(e.target); closeModal();
   if(row){ const r=recipes.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
   else recipes.unshift({...b,_sheetRow:2});
