@@ -404,6 +404,21 @@ async function handleDbApi(req, res) {
       }
       return send(200, { ok: true, restored });
     }
+    if (p === '/api/admin/delete-production' && method === 'POST') {
+      const from = String(b.from || ''), to = String(b.to || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to)
+        return send(400, { ok: false, error: '삭제 기간이 올바르지 않습니다.' });
+      const deleted = {};
+      for (const dataset of ['prod2','prod5','prod3','work2','work5','work3','moveIn','moveOut']) {
+        const table = dataset.startsWith('prod') ? 'production_records' : dataset.startsWith('work') ? 'workdata_records' : 'movements';
+        const r = await q(`UPDATE ${table} SET deleted_at=now(), version=version+1, updated_at=now()
+          WHERE dataset=$1 AND deleted_at IS NULL
+            AND substring(COALESCE(data->>'날짜',''),1,10) >= $2
+            AND substring(COALESCE(data->>'날짜',''),1,10) <= $3`, [dataset, from, to]);
+        deleted[dataset] = r.rowCount;
+      }
+      return send(200, { ok: true, from, to, deleted });
+    }
     if (p === '/api/lists' && method === 'GET') {
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
