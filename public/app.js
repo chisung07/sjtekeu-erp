@@ -998,7 +998,7 @@ function rajiDirty(){ rajiSaved=false; persistRajiDraft(); const el=document.get
 }
 window.rajiField=(k,v)=>{ rajiDraft[k]=v; rajiDirty(); refreshRajiPreview(); };
 window.rajiLotRange=(i,v)=>{ rajiDraft.lotRanges[i]=v; rajiDirty(); refreshRajiPreview(); };
-window.addLotRange=()=>{ rajiDraft.lotRanges.push(''); rajiDirty(); render(); };
+window.addLotRange=async()=>{ rajiDraft.lotRanges=rajiDraft.lotRanges||[]; rajiDraft.lotRanges.push(''); rajiSaved=false; persistRajiDraft(); await render(); const inputs=document.querySelectorAll('.lot-range-row input'); const last=inputs[inputs.length-1]; if(last){ last.focus(); last.scrollIntoView({block:'center'}); } };
 window.delLotRange=i=>{ rajiDraft.lotRanges.splice(i,1); rajiDirty(); render(); };
 window.rajiDefectLot=(lot,k,v)=>{ rajiDraft.defects=rajiDraft.defects||[]; let x=rajiDraft.defects.find(y=>y.lot===lot);
   if(!x){ x={lot,내용:'',수량:''}; rajiDraft.defects.push(x); }
