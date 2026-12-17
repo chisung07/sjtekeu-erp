@@ -127,6 +127,7 @@ const CATEGORY_FALLBACK = {"in": {"categories": ["알루미늄", "유리섬유",
 async function listRecords(dataset, limit = 5000) {
   const d = DATASETS[dataset];
   const r = await q(`SELECT * FROM ${d.table} WHERE dataset=$1 AND deleted_at IS NULL ORDER BY sheet_row ASC NULLS LAST, created_at ASC LIMIT $2`, [dataset, limit]);
+  if (dataset === 'inspections') { const seen=new Set(); return r.rows.filter(row=>{ const k=JSON.stringify(row.data); if(seen.has(k)) return false; seen.add(k); return true; }); }
   return r.rows;
 }
 const pub = row => ({ ...row.data, _id: row.id, _sheetRow: row.sheet_row });
