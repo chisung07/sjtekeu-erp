@@ -155,6 +155,7 @@ body.dark .raji-row:hover{background:#173a5e}
 .paper .sign-img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;display:block;flex:0 1 auto;min-width:0;min-height:0}
 .paper .overall-fail{color:#c81e12;font-weight:800}
 @media print{
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
   body.printing .main{padding:0}
   body.printing .raji-grid{grid-template-columns:1fr}
