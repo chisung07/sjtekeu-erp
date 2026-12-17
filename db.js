@@ -250,7 +250,7 @@ async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
 function woStatus(o, machines = []) {
   if (o['상태'] === '보류' || o['상태'] === '출고완료') return o['상태'];
   if (o['출고일']) return '출고완료';
-  if (o['수동완료'] === 'Y' || o['상태'] === '작업완료') return '작업완료';
+  if (o['수동완료'] === 'Y') return '작업완료';
   if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
   if (numVal(o['생산수량']) > 0 || machines.length) return '작업중';
   return '대기';
@@ -269,8 +269,19 @@ async function workOrderMachines() {
 }
 async function enrichWorkOrders(rows) {
   const machines = await workOrderMachines();
+  // 생산수량도 장부에 쌓지 않고 작업일보 행에서 매번 다시 계산한다. 1차는 세지 않는다.
+  const pr = await q(`SELECT dataset, data FROM production_records
+    WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL
+      AND COALESCE(data->>'작업지시번호','') <> ''`);
+  const produced = {};
+  for (const row of pr.rows) {
+    if (stageOf(row.data, row.dataset.slice(4)) === '1차') continue;
+    const number = row.data['작업지시번호'];
+    produced[number] = (produced[number] || 0) + numVal(row.data['생산량']);
+  }
   return rows.map(r => {
     const o = pub(r);
+    o['생산수량'] = produced[o['번호']] || 0;
     o['작업호기'] = machines.get(o['번호']) || [];
     o['상태'] = woStatus(o, o['작업호기']);
     return o;
