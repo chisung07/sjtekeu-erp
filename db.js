@@ -319,22 +319,28 @@ function bomMaterials(machine, o) {
   }
   return out;
 }
-async function bomLog(machine, sheetRow, materials, delta, note) {
-  if (!delta || !materials.length) return [];
-  const out = [];
-  for (const x of materials) {
-    await appendRecord('bom', { 날짜: todayKST(), 설비: MACHINES[machine].tab, 작업일보행: sheetRow, 자재구분: x.cat, 규격: x.spec, 차감량: delta, 비고: note || '1,000M 단위 내림 자동차감' });
-    out.push({ category: x.cat, spec: x.spec, qty: delta });
+// BOM은 별도 차감 장부에 쌓지 않는다. 지금 남아 있는 작업일보 행에서 매번 다시 계산한다.
+// 그래서 생산량·규격을 고치거나 행을 지우면 재고도 그 자리에서 맞고, 같은 행을 몇 번 저장해도 중복 차감되지 않는다.
+// 옛 bom_deductions 기록은 지우지 않되 더 이상 읽지도 쓰지도 않는다.
+async function bomSumsFromProduction() {
+  const r = await q(`SELECT dataset, data FROM production_records
+    WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL`);
+  const sums = {};
+  for (const row of r.rows) {
+    const qty = bomQty(numVal(row.data['생산량']));
+    if (!qty) continue;
+    for (const x of bomMaterials(row.dataset.slice(4), row.data)) {
+      const k = x.cat + '|' + x.spec;
+      sums[k] = (sums[k] || 0) + qty;
+    }
   }
-  return out;
+  return sums;
 }
 async function inventoryItems() {
-  const [invRes, bom] = await Promise.all([
+  const [invRes, sums] = await Promise.all([
     q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL ORDER BY sheet_row, id`),
-    listRecords('bom')]);
+    bomSumsFromProduction()]);
   const rows = invRes.rows;
-  const sums = {};
-  bom.forEach(r => { const k = r.data['자재구분'] + '|' + r.data['규격']; sums[k] = (sums[k] || 0) + numVal(r.data['차감량']); });
   return rows.map(r => {
     const x = { ...r.data, _id: r.id, _sheetRow: r.sheet_row };
     x.bomQty = sums[x.category + '|' + x.spec] || 0;
@@ -496,7 +502,8 @@ async function handleDbApi(req, res) {
       if (qty !== '' && (!Number.isFinite(qty) || qty < 0)) return send(400, { ok: false, error: '생산량은 0 이상의 숫자여야 합니다.' });
       const oldQty = numVal(row.data['생산량']);
       await updateRecord(row, { ...row.data, 생산량: qty });
-      const deducted = await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), bomQty(qty === '' ? 0 : qty) - bomQty(oldQty));
+      const bomDelta = bomQty(qty === '' ? 0 : qty) - bomQty(oldQty);
+      const deducted = bomDelta ? bomMaterials(m[1], row.data).map(x => ({ category: x.cat, spec: x.spec, qty: bomDelta })) : [];
       const wo = row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차' ? await adjustWorkOrderQty(row.data['작업지시번호'], (qty === '' ? 0 : qty) - oldQty) : null;
       return send(200, { ok: true, bom: deducted, workOrder: wo });
     }
@@ -536,14 +543,7 @@ async function handleDbApi(req, res) {
           workOrders.push({ ...woRow.data, 상태: '작업중', 작업호기: (await workOrderMachines()).get(newWo) || [] });
         }
       }
-      const qtyNow = bomQty(rawQty);
-      if (qtyNow) {
-        const oldM = bomMaterials(m[1], row.data), newM = bomMaterials(m[1], data);
-        if (JSON.stringify(oldM) !== JSON.stringify(newM)) {
-          await bomLog(m[1], row.sheet_row, oldM, -qtyNow, '수정으로 차감 되돌림');
-          await bomLog(m[1], row.sheet_row, newM, qtyNow, '수정으로 재차감');
-        }
-      }
+      // BOM은 작업일보 행에서 다시 계산하므로 규격 수정 때 따로 되돌리거나 다시 쌓을 것이 없다.
       return send(200, { ok: true, row: row.sheet_row, workOrders });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'DELETE') {
@@ -563,7 +563,6 @@ async function handleDbApi(req, res) {
         || matchingWork.find(isEmptyWork)
         || matchingWork[0];
       if (linked) await deleteRecord(linked);
-      if (bomQty(qty)) await bomLog(m[1], row.sheet_row, bomMaterials(m[1], row.data), -bomQty(qty), '작업일보 삭제 - 차감 되돌림');
       if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
       return send(200, { ok: true });
     }
