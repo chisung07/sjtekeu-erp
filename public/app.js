@@ -509,7 +509,7 @@ function masterPage(){
   <div class="master-grid">${secs.map(card).join('')}</div>
   <h3 style="margin-top:28px">자재 레시피 <button onclick="addRecipe()">+ 레시피 추가</button> (품목+제품규격 기준 자동 채우기)</h3>
   <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피는 여기서 추가·수정·삭제합니다. 예외 작업은 레시피를 바꾸지 마세요.</p>
-  <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th><th>관리</th></tr></thead><tbody>${recipeRows}${missingRecipeItems.map(v=>`<tr><td>${esc(v)}</td><td colspan="4">레시피 없음</td><td></td></tr>`).join('')}</tbody></table></div>`;
+  <div class="card table-wrap"><table><thead><tr><th>품목</th><th>제품규격</th><th>알루미늄 규격</th><th>유리섬유 규격</th><th>필름 규격</th><th>관리</th></tr></thead><tbody>${recipeRows}${missingRecipeItems.map(v=>`<tr><td>${esc(v)}</td><td colspan="4">레시피 없음</td><td><button onclick="addRecipe('${esc(v).replace(/'/g,"\\'")}')">입력</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function syncCategoryCache(){ patchCache('/api/categories',v=>{ v.in=categories.in; v.out=categories.out; }); }
 window.addCategory=key=>{
@@ -1195,10 +1195,10 @@ window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={p
   for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
     const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(names[k]||k)+'.csv'; a.click(); } };
-window.openRecipeForm=(row)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
+window.openRecipeForm=(row,item)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{품목:item||''}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
   openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유규격','유리섬유 규격')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
 window.submitRecipe=(e,row)=>{ e.preventDefault(); const b=formData(e.target); closeModal();
   optimisticSave(()=>api(row?'/api/recipes/'+row:'/api/recipes',{method:row?'PUT':'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/recipes']); return false; };
 window.editRecipe=row=>openRecipeForm(row);
 window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return; optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),null,['/api/recipes']); };
-window.addRecipe=()=>openRecipeForm(0);
+window.addRecipe=item=>openRecipeForm(0,item);
