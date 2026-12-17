@@ -381,7 +381,7 @@ async function dashboard(){
   const moveCard=(label,rows,page)=>{
     const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base);
     const monthQty=rows.filter(r=>(r['날짜']||'').slice(0,7)===month).reduce((a,r)=>a+num(r['수량']),0);
-    return `<div class="dash-card"><div class="dash-row"><span class="dash-label">${label==='입고'?'↓':'↑'} 오늘 ${label}</span><span class="dash-sub">이번 달 ${fmt(monthQty)}M</span></div>
+    return `<div class="dash-card"><div class="dash-row"><span class="dash-label">${label==='입고'?'↓':'↑'} 오늘 ${label}</span></div>
       ${todayRows.length?`<table class="dash-table"><tr><th>거래처</th><th>품목</th><th>규격</th><th>수량</th></tr>${todayRows.map(r=>`<tr><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${fmt(r['수량'])}M</td></tr>`).join('')}</table>`:`<div class="dash-sub" style="margin:14px 0">${label} 기록이 없습니다.</div>`}
       <a href="#" onclick="go('${page}');return false;" class="dash-link">${label} 등록·조회 →</a></div>`;
   };
@@ -1196,13 +1196,10 @@ window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={p
   for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
     const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(names[k]||k)+'.csv'; a.click(); } };
-window.editRecipe=row=>{ const r=recipes.find(x=>x._sheetRow===row)||{}; const 품목=prompt('품목',r['품목']||''); if(품목===null) return;
-  const 제품규격=prompt('제품규격',r['제품규격']||''); if(제품규격===null) return;
-  const 알루미늄규격=prompt('알루미늄 규격',r['알루미늄규격']||''); if(알루미늄규격===null) return;
-  const 유리섬유규격=prompt('유리섬유 규격',r['유리섬유규격']||''); if(유리섬유규격===null) return;
-  const 필름규격=prompt('필름 규격',r['필름규격']||''); if(필름규격===null) return;
-  optimisticSave(()=>api('/api/recipes/'+row,{method:'PUT',body:JSON.stringify({품목,제품규격,알루미늄규격,유리섬유규격,필름규격}),keepCache:true}),null,['/api/recipes']); };
+window.openRecipeForm=(row)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
+  openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유규격','유리섬유 규격')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
+window.submitRecipe=(e,row)=>{ e.preventDefault(); const b=formData(e.target); closeModal();
+  optimisticSave(()=>api(row?'/api/recipes/'+row:'/api/recipes',{method:row?'PUT':'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/recipes']); return false; };
+window.editRecipe=row=>openRecipeForm(row);
 window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return; optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),null,['/api/recipes']); };
-window.addRecipe=()=>{ const 품목=prompt('품목'); if(!품목) return; const 제품규격=prompt('제품규격'); if(제품규격===null) return;
-  const 알루미늄규격=prompt('알루미늄 규격')||''; const 유리섬유규격=prompt('유리섬유 규격')||''; const 필름규격=prompt('필름 규격')||'';
-  optimisticSave(()=>api('/api/recipes',{method:'POST',body:JSON.stringify({품목,제품규격,알루미늄규격,유리섬유규격,필름규격}),keepCache:true}),null,['/api/recipes']); };
+window.addRecipe=()=>openRecipeForm(0);
