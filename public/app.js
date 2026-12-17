@@ -1198,7 +1198,13 @@ window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={p
 window.openRecipeForm=(row,item)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{품목:item||''}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
   openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유규격','유리섬유 규격')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
 window.submitRecipe=(e,row)=>{ e.preventDefault(); const b=formData(e.target); closeModal();
-  optimisticSave(()=>api(row?'/api/recipes/'+row:'/api/recipes',{method:row?'PUT':'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/recipes']); return false; };
+  if(row){ const r=recipes.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
+  else recipes.unshift({...b,_sheetRow:2});
+  render();
+  optimisticSave(()=>api(row?'/api/recipes/'+row:'/api/recipes',{method:row?'PUT':'POST',body:JSON.stringify(b),keepCache:true}),
+    async()=>{ const rec=await api('/api/recipes'); recipes=rec.rows||[]; render(); },['/api/recipes']); return false; };
 window.editRecipe=row=>openRecipeForm(row);
-window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return; optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),null,['/api/recipes']); };
+window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return; recipes=recipes.filter(x=>x._sheetRow!==row); render();
+  optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),
+    async()=>{ const rec=await api('/api/recipes'); recipes=rec.rows||[]; render(); },['/api/recipes']); };
 window.addRecipe=item=>openRecipeForm(0,item);
