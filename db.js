@@ -116,7 +116,7 @@ DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3
 DATASETS.workorders = { table: 'workorders', tab: '작업지시', firstRow: 4, headerRow: 3, headers: ['거래처명','날짜','품명','규격','수량','납기일','출고일','비고','번호','생산수량','상태','세분화규격'],
   fields: F(['거래처','등록일','제품','규격','계획수량','납품일자','출고일','비고','번호','생산수량','상태','세분화규격']), keyField: '번호' };
 DATASETS.inspections = { table: 'inspections', tab: '설비점검', firstRow: 2, headers: ['날짜','설비','점검항목','상태','비고'], fields: F(['날짜','설비','점검항목','상태','비고']), keyField: '날짜' };
-DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: ['품목','제품규격','알루미늄규격','유리섬유규격','필름규격'], fields: F(['품목','제품규격','알루미늄규격','유리섬유규격','필름규격']), keyField: '품목' };
+DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: ['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격'], fields: F(['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격']), keyField: '품목' };
 DATASETS.bom = { table: 'bom_deductions', tab: 'BOM차감', firstRow: 2, headers: ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'], fields: F(['날짜','설비','작업일보행','자재구분','규격','차감량','비고']), keyField: '날짜' };
 DATASETS.raji = { table: 'raji_records', tab: '성적서', firstRow: 2, headers: ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'],
   fields: F(['id','출고일','규격','작업지시번호','상태','생산량','lotRanges','defects','measures','체크리스트작성','성적서작성','수정일']), keyField: 'id', raji: true };
@@ -411,13 +411,13 @@ async function handleDbApi(req, res) {
     if (p === '/api/recipes' && method === 'GET')
       return send(200, { ok: true, rows: (await listRecords('recipes')).map(pub) });
     if (p === '/api/recipes' && method === 'POST') {
-      const data = { 품목: b['품목'] || '', 제품규격: b['제품규격'] || '', 알루미늄규격: b['알루미늄규격'] || '', 유리섬유규격: b['유리섬유규격'] || '', 필름규격: b['필름규격'] || '' };
+      const data = { 품목: b['품목'] || '', 제품규격: b['제품규격'] || '', 알루미늄거래처: b['알루미늄거래처'] || '', 알루미늄규격: b['알루미늄규격'] || '', 유리섬유거래처: b['유리섬유거래처'] || '', 유리섬유규격: b['유리섬유규격'] || '', 필름거래처: b['필름거래처'] || '', 필름규격: b['필름규격'] || '' };
       const row = await insertTop('recipes', data);
       return send(200, { ok: true, row: pub(row) });
     }
     if ((m = p.match(/^\/api\/recipes\/(\d+)$/)) && method === 'PUT') {
       const row = await getByRow('recipes', m[1]); if (!row) return send(404, { ok: false, error: '레시피를 찾지 못했습니다.' });
-      const data = { ...row.data, 품목: b['품목'] ?? row.data['품목'], 제품규격: b['제품규격'] ?? row.data['제품규격'], 알루미늄규격: b['알루미늄규격'] ?? '', 유리섬유규격: b['유리섬유규격'] ?? '', 필름규격: b['필름규격'] ?? '' };
+      const data = { ...row.data, 품목: b['품목'] ?? row.data['품목'], 제품규격: b['제품규격'] ?? row.data['제품규격'], 알루미늄거래처: b['알루미늄거래처'] ?? '', 알루미늄규격: b['알루미늄규격'] ?? '', 유리섬유거래처: b['유리섬유거래처'] ?? '', 유리섬유규격: b['유리섬유규격'] ?? '', 필름거래처: b['필름거래처'] ?? '', 필름규격: b['필름규격'] ?? '' };
       await updateRecord(row, data);
       return send(200, { ok: true });
     }
