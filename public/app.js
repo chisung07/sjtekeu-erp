@@ -644,7 +644,7 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
       .filter(([n,a,c])=>a && a!==c && !(stage==='1차'&&n==='필름') && !(stage==='2차'&&n!=='필름')).map(([n,a,c])=>`${n}: 평소 ${a} → 입력 ${c||'(빈칸)'}`);
     if(diff.length && !confirm('평소와 다른 규격입니다.\n'+diff.join('\n')+'\n\n이대로 저장할까요?')) return false;
   }
-  if(rec && stage!=='1차' && !b['필름규격']) b['필름규격']=rec['필름규격'];
+  if(rec && stage!=='1차' && !b['필름규격']) b['필름규격']=rec['필름규격']; if(rec && stage!=='2차' && !b['유리섬유규격']) b['유리섬유규격']=rec['유리섬유규격']; if(rec && stage!=='2차' && !b['알루미늄규격']) b['알루미늄규격']=rec['알루미늄규격'];
   const firstRow=m==='2'?5:4, cacheKey=`/api/production?machine=${m}`;
   patchCachePrefix(cacheKey,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
