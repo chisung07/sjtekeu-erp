@@ -367,4 +367,4 @@ body.dark .cat-spec-count{background:#1e242e}
 .sidebar::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.42);border:2px solid transparent;background-clip:padding-box}
 
 thead th{text-align:center}
-.prod-table thead th{padding-top:2px;padding-bottom:2px;line-height:1.15}
+.prod-table thead tr:nth-child(2) th{top:48px}
