@@ -322,11 +322,14 @@ function bomMaterials(machine, o) {
 // BOM은 별도 차감 장부에 쌓지 않는다. 지금 남아 있는 작업일보 행에서 매번 다시 계산한다.
 // 그래서 생산량·규격을 고치거나 행을 지우면 재고도 그 자리에서 맞고, 같은 행을 몇 번 저장해도 중복 차감되지 않는다.
 // 옛 bom_deductions 기록은 지우지 않되 더 이상 읽지도 쓰지도 않는다.
+// BOM 차감 기준일: 이 날짜 전 작업은 이미 재고에 반영된 것으로 보고 차감하지 않는다.
+const BOM_START_DATE = '2026-12-17';
 async function bomSumsFromProduction() {
   const r = await q(`SELECT dataset, data FROM production_records
     WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL`);
   const sums = {};
   for (const row of r.rows) {
+    if (String(row.data['날짜'] || '').slice(0, 10) < BOM_START_DATE) continue;
     const qty = bomQty(numVal(row.data['생산량']));
     if (!qty) continue;
     for (const x of bomMaterials(row.dataset.slice(4), row.data)) {
