@@ -232,7 +232,7 @@ async function init(){
   const [l,rec,cat,wo,inv]=await Promise.all([
     api('/api/lists').catch(e=>({lists:{},warning:'입력목록을 불러오지 못했습니다: '+e.message})),
     api('/api/recipes').catch(()=>({rows:[]})),
-    api('/api/categories').catch(()=>null),
+    api('/api/categories?ts='+Date.now()).catch(()=>null),
     api('/api/workorders').catch(()=>({rows:[]})),
     api('/api/inventory').catch(()=>({items:[]}))]);
   syncInfo=me.sync||null;
