@@ -288,11 +288,16 @@ function syncBlockHtml(){
 window.openBackup=async()=>{
   const d=await api('/api/backup');
   openModal(`<h3>백업·복구</h3><p style="color:#667085">DB 전체를 백업합니다. 복구는 지워진 행만 되살리고 현재 값은 덮지 않습니다.</p>
-  <button class="primary" onclick="createBackup()">지금 백업</button> <button onclick="downloadExcel()">엑셀 다운로드</button>
+  <button class="primary" onclick="createBackup()">지금 백업</button> <button onclick="downloadExcel()">엑셀 다운로드</button> <button onclick="deleteOldData()">2026-12-14 이전 작업일보·입출고 삭제</button>
   ${(d.backups||[]).map(x=>`<div class="sync-conflict">${new Date(x.createdAt).toLocaleString('ko-KR')} · ${esc(x.note||'')} · ${x.records}건 <button onclick="restoreBackup(${x.id})">복구</button></div>`).join('')||'<p>백업이 없습니다.</p>'}
   <button type="button" onclick="closeModal()">닫기</button>`);
 };
 window.createBackup=async()=>{ await api('/api/backup',{method:'POST',body:JSON.stringify({note:'수동 백업'})}); openBackup(); };
+window.deleteOldData=async()=>{ if(!confirm('2026-01-01부터 2026-12-14까지 작업일보·작업데이터·입고·출고 기록을 지울까요? 먼저 백업합니다.')) return;
+  await api('/api/backup',{method:'POST',body:JSON.stringify({note:'2026-01-01~12-14 삭제 전 백업'})});
+  const r=await api('/api/admin/delete-production',{method:'POST',body:JSON.stringify({from:'2026-01-01',to:'2026-12-14'})});
+  apiCache.clear(); closeModal(); render();
+  alert('삭제 완료\n'+Object.entries(r.deleted||{}).map(([k,v])=>k+': '+v+'건').join('\n')); };
 window.restoreBackup=async id=>{ const r=await api('/api/backup/'+id+'/restore',{method:'POST',body:'{}'}); apiCache.clear(); closeModal(); render(); alert('복구 완료: '+r.restored+'건'); };
 window.runSync=async direction=>{
   if(syncing) return;
