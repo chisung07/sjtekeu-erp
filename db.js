@@ -158,7 +158,7 @@ async function getById(dataset, id) {
   return r.rows[0] || null;
 }
 async function getForDelete(dataset, sheetRow, id) {
-  if (id) { const byId = await getById(dataset, id); if (byId) return byId; }
+  if (id) return getById(dataset, id);
   return getByRow(dataset, sheetRow);
 }
 let lastAutoBackup = 0;
@@ -594,7 +594,7 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, row: row.sheet_row, workOrders });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)$/)) && method === 'DELETE') {
-      const row = await getByRow('prod' + m[1], m[2]); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
+      const row = await getForDelete('prod' + m[1], m[2], req.query.id); if (!row) return send(404, { ok: false, error: '기록을 찾지 못했습니다.' });
       const qty = numVal(row.data['생산량']);
       await deleteRecord(row);
       const workRows = await listRecords('work' + m[1]);
