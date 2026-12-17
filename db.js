@@ -313,7 +313,7 @@ function bomMaterials(machine, o) {
   const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
   const stage = stageOf(o, machine);
   if (stage !== '2차') { add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']); }
-  if (stage !== '1차') {
+  {
     if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); if (stage !== '2차') add('알루미늄', o['알루미늄2규격']); }
     else add('필름', o['필름규격']);
   }
