@@ -159,9 +159,9 @@ body.dark .raji-row:hover{background:#173a5e}
   body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
   body.printing .main{padding:0}
   body.printing .raji-grid{grid-template-columns:1fr}
-  body.printing .raji-grid>.card{display:none}
+  body.printing .raji-grid>.card,body.printing .raji-grid .dash-sub{display:none!important}
   body.printing .paper{border:0;border-radius:0;padding:0}
-  @page{size:A4 landscape;margin:10mm}
+  @page{size:A4 landscape;margin:15mm}
 }
 
 /* 라지성적서 체크리스트 (시안 기준) */
