@@ -854,6 +854,10 @@ window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
 window.openMachineSelect=number=>{
   const o=workOrders.find(x=>x['번호']===number);
   if(o && ['작업완료','출고완료','보류'].includes(o['상태'])){ alert(o['번호']+'은(는) '+o['상태']+' 상태라 새로 작업할 수 없습니다.'); return; }
+  const due=String((o&&o['납품일자'])||'').slice(0,10);
+  if(/^\d{4}-\d{2}/.test(due) && due.slice(0,7)>todayKST().slice(0,7)){
+    if(!confirm(Number(due.slice(5,7))+'월 납품인 작업지시입니다.\n납품일자: '+due+'\n미리 작업하시겠습니까?')) return;
+  }
   openModal(`<h3>몇 호기에서 작업하시겠습니까?</h3><p>${esc(number)}${o?' · '+esc(o['거래처'])+' '+esc(o['제품'])+' '+esc(o['규격'])+(o['세분화규격']?' · 세분화 규격: '+esc(o['세분화규격']):'')+(o['비고']?' · 비고: '+esc(o['비고']):''):''}</p>
   <div class="machine-pick">${['2','5','3'].map(m=>`<button class="primary" onclick="startWoProduction('${m}','${esc(number)}')">${m}호기</button>`).join('')}</div>
   <button onclick="closeModal()">취소</button>`);
