@@ -103,7 +103,7 @@ body.dark .pill.active{background:#e9ecef;color:#14181f}
 .side-section{color:#98a2b3;font-size:12px;margin:14px 4px 4px}
 .side-badge{background:#f59f00;color:#1c2128;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;margin-left:auto}
 .wo-link{background:none;border:0;padding:0;min-height:0;color:var(--blue);font-weight:700;text-decoration:none}
-.wo-row{cursor:pointer}.wo-row:hover{background:#e7f5ff}
+.wo-row{cursor:pointer}.wo-row:nth-child(even){background:#f4f6f9}body.dark .wo-row:nth-child(even){background:#1d2634}.wo-row:hover{background:#e7f5ff}
 body.dark .wo-row:hover{background:#173a5e}
 .machine-pick{display:flex;gap:8px;margin:16px 0}.machine-pick button{flex:1}
 .wo-detail{width:100%;min-width:0}.wo-detail th{width:110px}
