@@ -662,13 +662,13 @@ window.openProdForm=(m,row,copy,preset)=>{
   });
   showWoRef((r['작업지시번호']&&workOrders.find(x=>x['번호']===r['작업지시번호']))||(r['세분화규격']||r['작업지시비고']?{세분화규격:r['세분화규격']||'',비고:r['작업지시비고']||''}:null));
   form.querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>refreshStockLines(form)));
-  if(r['품목']&&r['규격']) applyRecipe();
+  if(!row&&r['품목']&&r['규격']) applyRecipe();
   refreshStockLines(form);
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
   const stage=m==='3'?'':((String(b['품목']||'').includes('(1차)')||/1차$/.test(String(b['품목']||'')))?'1차':String(b['품목']||'').includes('ALGCPE')?'2차':''); delete b['공정'];
   if(stage==='1차'){ if(!b['품목'].includes('(1차)')&&!/1차$/.test(b['품목'])) b['품목']+='(1차)'; if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
-  else if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; }
+  else if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; b['알루미늄규격']=''; b['유리섬유규격']=''; }
   else if(m!=='3'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
   const baseItem=b['품목'].replace(/\(1차\)$/,'');
   const rec=recipes.find(r=>r['품목']===b['품목'] && r['제품규격']===b['규격'])
