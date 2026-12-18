@@ -158,14 +158,14 @@ body.dark .raji-row:hover{background:#173a5e}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
   body.printing .layout{display:block;min-height:0;height:auto} body.printing .main{height:auto;overflow:visible} body.printing .card{box-shadow:none} body.printing .main{padding:0;min-height:0} body.printing .paper{page-break-inside:avoid;break-inside:avoid}
-  body.printing .raji-grid{grid-template-columns:1fr}
+  body.printing .raji-grid{display:block}
   body.printing .raji-grid>.card,body.printing .raji-grid .dash-sub{display:none!important} body.printing .raji-editor,body.printing #raji-editor{height:auto;min-height:0} html,body{height:auto!important}
   body.printing .paper{border:0;border-radius:0;padding:19mm;width:100%;overflow:visible;box-sizing:border-box}
   body.printing .paper table{width:100%;min-width:0}
   body.printing .paper{box-shadow:none}
   @page{size:A4 portrait;margin:0}
   @page checklist{size:A4 portrait;margin:0}
-  body.printing-checklist .paper{page:checklist;padding:19mm;height:auto;min-height:0} body.printing-checklist .paper-table td,body.printing-checklist .paper-table th{padding:4px 8px;height:28px} body.printing-checklist .paper-title{margin:0 0 8px} body.printing-checklist .main,body.printing-checklist .raji-grid,body.printing-checklist .print-area{height:auto;min-height:0;margin:0;padding:0} body.printing-checklist .paper{position:absolute;top:0;left:0;right:0}
+  body.printing-checklist .paper{page:checklist;padding:19mm;height:auto;min-height:0} body.printing-checklist .paper-table td,body.printing-checklist .paper-table th{padding:4px 8px;height:28px} body.printing-checklist .paper-title{margin:0 0 8px} body.printing-checklist .main,body.printing-checklist .raji-grid,body.printing-checklist .print-area{height:auto;min-height:0;margin:0;padding:0} body.printing-checklist .paper{position:absolute;top:0;left:0;width:210mm;height:296mm;overflow:hidden}
 }
 
 /* 라지성적서 체크리스트 (시안 기준) */
