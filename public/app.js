@@ -1207,7 +1207,7 @@ window.saveRaji=()=>{
   optimisticSave(()=>api('/api/raji',{method:'POST',body:JSON.stringify(rajiDraft),keepCache:true}),
     r=>{ rajiDraft.id=r.id; persistRajiDraft(); invalidateApiCache('/api/raji'); },['/api/raji']);
 };
-window.printRaji=()=>{ document.body.classList.add('printing'); if(rajiStep===1) document.body.classList.add('printing-checklist'); window.print(); setTimeout(()=>document.body.classList.remove('printing','printing-checklist'),500); };
+window.printRaji=()=>{ document.body.classList.add('printing'); if(rajiStep===1) document.body.classList.add('printing-checklist'); const done=()=>document.body.classList.remove('printing','printing-checklist'); window.addEventListener('afterprint',done,{once:true}); window.print(); setTimeout(done,30000); };
 
 init();
 
