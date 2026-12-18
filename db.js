@@ -298,7 +298,7 @@ async function enrichWorkOrders(rows) {
     const number = row.data['작업지시번호'];
     produced[number] = (produced[number] || 0) + numVal(row.data['생산량']);
   }
-  const out = await q(`SELECT DISTINCT data->>'작업지시번호' AS number FROM movements WHERE dataset='moveOut' AND deleted_at IS NULL AND COALESCE(data->>'작업지시번호','') <> ''`);
+  const out = await q(`SELECT DISTINCT data->>'작업지시번호' AS number FROM movements WHERE dataset='moveOut' AND deleted_at IS NULL AND COALESCE(data->>'작업지시번호','') <> '' AND COALESCE(data->>'날짜','') <= $1`, [todayKST()]);
   const shipped = new Set(out.rows.map(r => r.number));
   return rows.map(r => {
     const o = pub(r);
