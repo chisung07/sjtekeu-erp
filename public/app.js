@@ -2,7 +2,7 @@
    Lot No. 생산 Lot 자동기입 없음. 생산량은 팝업이 아니라 목록에서 기록마다 따로 입력·저장한다.
    라지성적서는 출고 전 작업지시를 기준으로 표시한다. */
 const $=s=>document.querySelector(s);
-let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories', month:''};
+let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories', month:'', woNew:false};
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
 const apiCache=new Map(); const API_TTL=120000;
 // 저장 후에는 관련 목록 캐시만 지운다 (전부 지우면 메뉴 이동·목록 재조회가 전부 시트 왕복이 된다)
@@ -20,12 +20,12 @@ function invalidateApiCache(p){
 async function api(p, opt={}){
   const {keepCache, ...fetchOpt}=opt;
   const method=fetchOpt.method||'GET';
-  if(method==='GET'&&p!=='/api/me'){ const hit=apiCache.get(p); if(hit&&Date.now()-hit.t<API_TTL) return hit.v; }
+  if(method==='GET'&&p!=='/api/me'&&p!=='/api/workorders/new-badge'){ const hit=apiCache.get(p); if(hit&&Date.now()-hit.t<API_TTL) return hit.v; }
   const r=await fetch(p, {headers:{'Content-Type':'application/json'}, ...fetchOpt});
   const j=await r.json().catch(()=>({ok:false,error:'서버 응답을 읽지 못했습니다.'}));
   if(r.status===401 && p!=='/api/me'){ location.href='/auth/google'; throw new Error('로그인 화면으로 이동합니다.'); }
   if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
-  if(method==='GET'&&p!=='/api/me') apiCache.set(p,{t:Date.now(),v:j});
+  if(method==='GET'&&p!=='/api/me'&&p!=='/api/workorders/new-badge') apiCache.set(p,{t:Date.now(),v:j});
   else if(method!=='GET'&&!keepCache) invalidateApiCache(p);
   return j;
 }
@@ -254,6 +254,7 @@ async function init(){
   lists=l.lists||{}; if(l.warning) alert(l.warning);
   recipes=rec.rows||[]; if(cat) categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
   render();
+  checkWoNew();
   // 메뉴를 눌렀을 때 바로 뜨도록 작업일보·작업데이터·입출고를 뒤에서 미리 불러온다.
   setTimeout(()=>{ ['2','5','3'].forEach(m=>{ api(`/api/production?machine=${m}&limit=500${state.month?'&month='+state.month:''}`).catch(()=>{}); api(`/api/workdata?machine=${m}&limit=500${state.month?'&month='+state.month:''}`).catch(()=>{}); });
   api('/api/movements?type=in&limit=500').catch(()=>{}); api('/api/movements?type=out&limit=500').catch(()=>{}); }, 1500);
@@ -272,10 +273,10 @@ book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 
 };
 function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
-  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시','NEW'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','출고성적서'],['raji','clip','라지성적서','NEW'],['sec','설정'],['master','book','기준정보']];
+  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','출고성적서'],['raji','clip','라지성적서'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.stock<3000).length;
   return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
-  ${items.map(([k,icon,v,badge])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button class="${state.page===k?'active':''}" onclick="go('${k}')">${icon?sideIcon(icon):''}${v}${badge?`<span class="side-new">${badge}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
+  ${items.map(([k,icon,v])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button${k==='wo'?' id="menu-wo"':''} class="${state.page===k?'active':''}" onclick="go('${k}')">${icon?sideIcon(icon):''}${v}${k==='wo'&&state.woNew?'<span class="side-new">NEW</span>':''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
   <div class="side-user"><div>${esc(me.name||me.email)}</div><div class="side-email">${esc(me.email)}</div>
   <button onclick="toggleDark()">${sideIcon(document.body.classList.contains('dark')?'sun':'moon')}${document.body.classList.contains('dark')?'밝은 모드':'다크 모드'}</button>
   <a href="/auth/logout"><button>로그아웃</button></a></div>
@@ -345,7 +346,22 @@ window.resolveSyncConflict=async(id,choice)=>{
   }catch(e){ alert('충돌을 해결하지 못했습니다: '+e.message); }
 };
 window.toggleMobileMenu=()=>{ state.mobileMenuOpen=!state.mobileMenuOpen; const side=document.querySelector('.sidebar'); if(side) side.classList.toggle('mobile-open',state.mobileMenuOpen); const btn=document.querySelector('.mobile-menu-btn'); if(btn){ btn.setAttribute('aria-expanded',state.mobileMenuOpen?'true':'false'); btn.lastChild.textContent=state.mobileMenuOpen?'닫기':'메뉴'; } };
-function go(p){ state.mobileMenuOpen=false; if(p==='master'){ state.page='master'; } else if(p==='master-categories'||p==='master-lists'){ state.page='master'; state.masterTab=p==='master-lists'?'lists':'categories'; } else state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; } render(); }
+// 작업지시 NEW: 계정별로 안 읽은 새 작업지시가 있을 때만 뜬다. 확인이 실패하면 배지만 안 뜨고 화면은 그대로 동작한다.
+function paintWoNew(){ const btn=document.getElementById('menu-wo'); if(!btn) return; const badge=btn.querySelector('.side-new');
+  if(state.woNew&&!badge){ const s=document.createElement('span'); s.className='side-new'; s.textContent='NEW'; btn.appendChild(s); }
+  else if(!state.woNew&&badge) badge.remove(); }
+async function markWoRead(){ state.woNew=false; paintWoNew();
+  try{ await api('/api/workorders/read',{method:'POST',body:'{}',keepCache:true}); }catch(e){} }
+async function checkWoNew(){ if(!me||!me.loggedIn) return;
+  try{ const r=await api('/api/workorders/new-badge');
+    const ae=document.activeElement;
+    const busy=($('#modal')&&$('#modal').innerHTML)||(ae&&['INPUT','TEXTAREA','SELECT'].includes(ae.tagName))||($('#search')&&$('#search').value);
+    if(r.hasNew&&state.page==='wo'&&!busy){ await markWoRead(); return; }
+    state.woNew=!!r.hasNew; paintWoNew();
+  }catch(e){} }
+function go(p){ state.mobileMenuOpen=false; if(p==='master'){ state.page='master'; } else if(p==='master-categories'||p==='master-lists'){ state.page='master'; state.masterTab=p==='master-lists'?'lists':'categories'; } else state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; }
+  if(p==='wo'){ if(state.woNew) invalidateApiCache('/api/workorders'); markWoRead(); } else checkWoNew();
+  render(); }
 window.go=go;
 async function render(keep){
   const app=$('#app');
@@ -371,6 +387,7 @@ async function render(keep){
 let autoRefreshing=false;
 setInterval(async ()=>{
   if(autoRefreshing||document.hidden||pendingSaves||syncing||!me||!me.loggedIn) return;
+  checkWoNew();
   if(['raji','master'].includes(state.page)) return;
   if($('#modal')?.innerHTML) return;
   const ae=document.activeElement;
@@ -827,7 +844,7 @@ window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
     const prefix='WO-'+todayKST().replace(/-/g,'').slice(2)+'-';
     const seq=workOrders.filter(o=>String(o['번호']).startsWith(prefix)).reduce((mx,o)=>Math.max(mx,Number(String(o['번호']).slice(prefix.length))||0),0)+1;
     const o={거래처:b['거래처'],등록일:todayKST(),제품:b['제품'],규격:b['규격'],계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',출고일:'',비고:b['비고']||'',번호:prefix+String(seq).padStart(2,'0'),생산수량:0,상태:b['상태']||'대기',세분화규격:b['세분화규격']||'',_sheetRow:4};
-    shiftRows(workOrders,4,1); workOrders.unshift(o); syncWoCache(); closeModal(); render();
+    shiftRows(workOrders,4,1); workOrders.unshift(o); syncWoCache(); state.woNew=false; closeModal(); render();
     optimisticSave(()=>api('/api/workorders',{method:'POST',body:JSON.stringify(b),keepCache:true}),
       r=>{ if(r['번호']&&r['번호']!==o['번호']){ o['번호']=r['번호']; if(state.page==='wo') render(); } },['/api/workorders']);
   }
