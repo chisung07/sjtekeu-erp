@@ -157,7 +157,7 @@ body.dark .raji-row:hover{background:#173a5e}
 @media print{
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.printing .sidebar,body.printing .toolbar,body.printing .tabs,body.printing .raji-panel,body.printing .dash-head,body.printing h2{display:none!important}
-  body.printing .main{padding:0}
+  body.printing .layout{display:block;min-height:0} body.printing .main{padding:0;min-height:0} body.printing .paper{page-break-inside:avoid;break-inside:avoid}
   body.printing .raji-grid{grid-template-columns:1fr}
   body.printing .raji-grid>.card,body.printing .raji-grid .dash-sub{display:none!important}
   body.printing .paper{border:0;border-radius:0;padding:19mm;width:100%;overflow:visible;box-sizing:border-box}
