@@ -531,7 +531,7 @@ window.submitInsp=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
                        :api('/api/inspection',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/inspection']);
   return false; };
 function masterPage(){
-  const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['필름2 거래처','필름2거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['필름2 규격','필름2규격'],['설비','설비']];
+  const secs=[['거래처','거래처'],['품목','품목'],['제품 규격','제품규격'],['알루미늄 거래처','알루미늄거래처'],['유리섬유 거래처','유리섬유거래처'],['필름 거래처','필름거래처'],['알루미늄 규격','알루미늄규격'],['유리섬유 규격','유리섬유규격'],['필름 규격','필름규격'],['설비','설비']];
   const card=([title,key])=>{ const arr=lists[key]||(key==='설비'?['2호기','3호기','5호기']:[]); return `<div class="dash-card master-card"><div class="dash-label">${title} <span class="dash-sub">${arr.length}개</span></div>
     <div class="chips">${arr.map(v=>`<span class="chip">${esc(v)}<button class="chip-x" title="삭제" onclick="deleteListItem('${key}','${esc(v).replace(/'/g,"\\'")}')">×</button></span>`).join('')||'<span class="dash-sub">항목이 없습니다.</span>'}</div>
     <div class="master-add"><input id="add-${key}" placeholder="새 항목 입력" onkeydown="if(event.key==='Enter')addListItem('${key}')"><button onclick="addListItem('${key}')">추가</button></div></div>`; };
@@ -542,7 +542,7 @@ function masterPage(){
     <p class="dash-sub">구분을 누르면 규격을 추가·삭제할 수 있습니다.</p></div>`;
   const subTabs=`<div class="tabs master-tabs"><button class="${state.masterTab==='categories'?'active':''}" onclick="go('master-categories')">입고·출고구분</button><button class="${state.masterTab==='lists'?'active':''}" onclick="go('master-lists')">입력목록·레시피</button></div>`;
   if(state.masterTab==='categories') return `<h2>기준정보</h2>${subTabs}<div class="master-grid master-cat-grid">${catCard('입고구분','in',categories.in)}${catCard('출고구분','out',categories.out)}</div>`;
-  return `<h2>기준정보</h2>${subTabs}<p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2 거래처·규격은 알루미늄 목록을 함께 씁니다.</p>
+  return `<h2>기준정보</h2>${subTabs}<p style="color:#667085">시트의 입력목록과 같은 목록입니다. 여기서 추가·삭제하면 입력 팝업에 바로 반영됩니다. 알루미늄2·필름2 거래처·규격은 알루미늄·필름 목록을 함께 씁니다.</p>
   <div class="master-grid">${secs.map(card).join('')}</div>
   <h3 style="margin-top:28px">자재 레시피 <button onclick="addRecipe()">+ 레시피 추가</button> (품목+제품규격 기준 자동 채우기)</h3>
   <p style="color:#667085">작업일보 입력에서 품목과 제품 규격을 고르면 아래 자재 규격이 자동으로 채워집니다. 레시피는 여기서 추가·수정·삭제합니다. 예외 작업은 레시피를 바꾸지 마세요.</p>
@@ -624,7 +624,7 @@ window.openProdForm=(m,row,copy,preset)=>{
   ${dl('알루미늄거래처', L['알루미늄거래처']||[], '알루미늄 거래처', r['알루미늄거래처'])}${dl('알루미늄규격', L['알루미늄규격']||[], '알루미늄 규격', r['알루미늄규격'])}<div class="stock-line" id="stock-알루미늄규격"></div><label>알루미늄 Lot</label><input name="알루미늄Lot" value="${esc(r['알루미늄Lot'])}">
   ${dl('유리섬유거래처', L['유리섬유거래처']||[], '유리섬유 거래처', r['유리섬유거래처'])}${dl('유리섬유규격', L['유리섬유규격']||[], '유리섬유 규격', r['유리섬유규격'])}<div class="stock-line" id="stock-유리섬유규격"></div><label>유리섬유 Lot</label><input name="유리섬유Lot" value="${esc(r['유리섬유Lot'])}">
   ${dl(filmName+'거래처', L['필름거래처']||[], filmName+' 거래처', r[filmName+'거래처'])}${dl(filmName+'규격', L['필름규격']||[], filmName+' 규격', r[filmName+'규격'])}<div class="stock-line" id="stock-${filmName}규격"></div><label>${filmName} Lot</label><input name="${filmName}Lot" value="${esc(r[filmName+'Lot'])}">
-  ${film2?`${dl('필름2거래처', L['필름2거래처']||[], '필름2 거래처', r['필름2거래처'])}${dl('필름2규격', L['필름2규격']||[], '필름2 규격', r['필름2규격'])}<div class="stock-line" id="stock-필름2규격"></div><label>필름2 Lot</label><input name="필름2Lot" value="${esc(r['필름2Lot'])}">${dl('알루미늄2거래처', L['알루미늄거래처']||[], '알루미늄2 거래처', r['알루미늄2거래처'])}${dl('알루미늄2규격', L['알루미늄규격']||[], '알루미늄2 규격', r['알루미늄2규격'])}<div class="stock-line" id="stock-알루미늄2규격"></div><label>알루미늄2 Lot</label><input name="알루미늄2Lot" value="${esc(r['알루미늄2Lot'])}">`:''}
+  ${film2?`${dl('필름2거래처', L['필름거래처']||[], '필름2 거래처', r['필름2거래처'])}${dl('필름2규격', L['필름규격']||[], '필름2 규격', r['필름2규격'])}<div class="stock-line" id="stock-필름2규격"></div><label>필름2 Lot</label><input name="필름2Lot" value="${esc(r['필름2Lot'])}">${dl('알루미늄2거래처', L['알루미늄거래처']||[], '알루미늄2 거래처', r['알루미늄2거래처'])}${dl('알루미늄2규격', L['알루미늄규격']||[], '알루미늄2 규격', r['알루미늄2규격'])}<div class="stock-line" id="stock-알루미늄2규격"></div><label>알루미늄2 Lot</label><input name="알루미늄2Lot" value="${esc(r['알루미늄2Lot'])}">`:''}
   <p style="color:#667085">생산량과 비고는 이 팝업에서 입력하지 않습니다. 목록에서 즉석으로 입력하세요.</p>
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
   const form=document.querySelector('#modal form');
