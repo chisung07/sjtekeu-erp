@@ -769,7 +769,9 @@ window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(
     if(o){ o['상태']='출고완료'; o['출고일']=b['날짜']; syncWoCache(); } }
   closeModal(); render();
   optimisticSave(()=>row?api(`/api/movements/${t}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
-                       :api('/api/movements',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/movements','/api/workorders']);
+                       :api('/api/movements',{method:'POST',body:JSON.stringify(b),keepCache:true}),
+    r=>{ if(t==='in'&&r&&r.registered&&r.registered.length){ Promise.all([api('/api/lists?ts='+Date.now()),api('/api/categories?ts='+Date.now())]).then(([l,c])=>{ if(l.lists) lists=l.lists; if(c.in&&c.out) categories={in:c.in,out:c.out}; }).catch(()=>{}); } },
+    ['/api/movements','/api/workorders']);
   return false; };
 window.copyProd=(m,row)=>openProdForm(m,row,true);
 window.copyMove=(t,row)=>openMoveForm(t,row,true);
