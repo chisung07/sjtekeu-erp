@@ -266,9 +266,9 @@ async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
 }
 
 // ---- 작업지시/BOM 업무 규칙 (시트 방식과 동일) ----
-function woStatus(o, machines = []) {
-  if (o['상태'] === '보류' || o['상태'] === '출고완료') return o['상태'];
-  if (o['출고일']) return '출고완료';
+function woStatus(o, machines = [], shipped = null) {
+  if (shipped) return '출고완료';
+  if (o['상태'] === '보류') return o['상태'];
   if (o['수동완료'] === 'Y') return '작업완료';
   if (numVal(o['계획수량']) > 0 && numVal(o['생산수량']) >= numVal(o['계획수량'])) return '작업완료';
   if (numVal(o['생산수량']) > 0 || machines.length) return '작업중';
@@ -298,11 +298,13 @@ async function enrichWorkOrders(rows) {
     const number = row.data['작업지시번호'];
     produced[number] = (produced[number] || 0) + numVal(row.data['생산량']);
   }
+  const out = await q(`SELECT DISTINCT data->>'작업지시번호' AS number FROM movements WHERE dataset='moveOut' AND deleted_at IS NULL AND COALESCE(data->>'작업지시번호','') <> ''`);
+  const shipped = new Set(out.rows.map(r => r.number));
   return rows.map(r => {
     const o = pub(r);
     o['생산수량'] = produced[o['번호']] || 0;
     o['작업호기'] = machines.get(o['번호']) || [];
-    o['상태'] = woStatus(o, o['작업호기']);
+    o['상태'] = woStatus(o, o['작업호기'], shipped.has(o['번호']));
     return o;
   });
 }
