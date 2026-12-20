@@ -759,9 +759,15 @@ async function handleDbApi(req, res) {
       const row = method === 'DELETE' ? await getForDelete('workorders', m[1], req.query.id) : await getByRow('workorders', m[1]); if (!row) return send(404, { ok: false, error: '작업지시를 찾지 못했습니다.' });
       if (method === 'DELETE') { await deleteRecord(row); return send(200, { ok: true }); }
       if (!b['거래처'] || !b['제품'] || !b['규격']) return send(400, { ok: false, error: '거래처·제품·규격은 필수입니다.' });
-      await updateRecord(row, { ...row.data, 거래처: b['거래처'], 제품: b['제품'], 규격: b['규격'],
+      const next = { ...row.data, 거래처: b['거래처'], 제품: b['제품'], 규격: b['규격'],
         계획수량: b['계획수량'] ?? row.data['계획수량'] ?? '', 납품일자: b['납품일자'] ?? row.data['납품일자'] ?? '',
-        비고: b['비고'] ?? row.data['비고'] ?? '', 세분화규격: b['세분화규격'] ?? row.data['세분화규격'] ?? '' });
+        비고: b['비고'] ?? row.data['비고'] ?? '', 세분화규격: b['세분화규격'] ?? row.data['세분화규격'] ?? '' };
+      // 수정 팝업 상태 칸: 작업완료는 수동완료로, 대기·작업중은 수동완료 해제(실제 표시는 생산량 기준 자동), 보류는 보류로 저장한다.
+      if (['대기', '작업중', '작업완료', '보류'].includes(b['상태'])) {
+        next['수동완료'] = b['상태'] === '작업완료' ? 'Y' : '';
+        next['상태'] = b['상태'] === '보류' ? '보류' : b['상태'] === '작업완료' ? '작업완료' : '대기';
+      }
+      await updateRecord(row, next);
       return send(200, { ok: true, row: row.sheet_row });
     }
     if (p === '/api/raji' && method === 'GET') {
