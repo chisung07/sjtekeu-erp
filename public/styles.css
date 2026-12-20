@@ -372,3 +372,17 @@ body.dark .cat-spec-count{background:#1e242e}
 .sidebar::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.42);border:2px solid transparent;background-clip:padding-box}
 
 thead th{text-align:center}
+
+.wo-summary{display:flex;gap:14px;flex-wrap:wrap;font-weight:700;font-size:14px;margin:8px 0 4px}
+.wo-c-wait{color:#e8590c}.wo-c-work{color:#2b8a3e}.wo-c-done{color:#1971c2}.wo-c-ship{color:#868e96}
+.wo-dash-scroll{max-height:185px;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.wo-dash-scroll::-webkit-scrollbar{width:10px}
+.wo-dash-scroll::-webkit-scrollbar-thumb{background:#94a3b8;border-radius:5px;border:2px solid #fff}
+.wo-dash-line{padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
+.wo-dash-line:last-child{border-bottom:0}
+.wo-dash-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.wo-dash-right{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+.wo-dash-sub{color:var(--muted);font-size:12px;margin-top:2px}
+.wo-bar{height:5px;border-radius:999px;background:rgba(128,128,128,.22);margin-top:3px;overflow:hidden}
+.wo-bar i{display:block;height:100%;background:#2b8a3e;border-radius:999px}
+.wo-late{color:#e03131;font-weight:800}.wo-soon{color:#e8590c;font-weight:800}

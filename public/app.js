@@ -407,9 +407,10 @@ setInterval(async ()=>{
 async function dashboard(){
   const base = state.baseDate || today();
   const month = base.slice(0,7);
-  const [p2,p5,p3,inv,mi,mo,insp]=await Promise.all([
+  const [p2,p5,p3,inv,mi,mo,insp,wo]=await Promise.all([
     api('/api/production?machine=2&limit=500'),api('/api/production?machine=5&limit=500'),api('/api/production?machine=3&limit=500'),
-    api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').then(d=>({rows:d.rows||[]})).catch(()=>({rows:[]}))]);
+    api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').then(d=>({rows:d.rows||[]})).catch(()=>({rows:[]})),api('/api/workorders').catch(()=>({rows:[]}))]);
+  workOrders=wo.rows||[];
   invItems=inv.items; const neg=inv.items.filter(x=>x.stock<3000);
   const num=v=>Number(String(v??'').replace(/,/g,''))||0;
   const fmt=v=>num(v).toLocaleString('ko-KR');
@@ -430,11 +431,31 @@ async function dashboard(){
       ${todayRows.length?`<table class="dash-table"><tr><th>거래처</th><th>품목</th><th>규격</th><th>수량</th></tr>${todayRows.map(r=>`<tr><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${fmt(r['수량'])}M</td></tr>`).join('')}</table>`:`<div class="dash-sub" style="margin:14px 0">${label} 기록이 없습니다.</div>`}
       <a href="#" onclick="go('${page}');return false;" class="dash-link">${label} 등록·조회 →</a></div>`;
   };
+  const woCard=(()=>{
+    const cnt=st=>workOrders.filter(o=>(o['상태']||'대기')===st).length;
+    const list=workOrders.filter(o=>(o['상태']||'대기')!=='출고완료')
+      .sort((a,b)=>{ const da=String(a['납품일자']||'').slice(0,10), db=String(b['납품일자']||'').slice(0,10);
+        if(!da&&db) return 1; if(da&&!db) return -1;
+        return da.localeCompare(db)||String(a['번호']||'').localeCompare(String(b['번호']||'')); });
+    const due=o=>{ const d=String(o['납품일자']||'').slice(0,10); if(!d) return '<span>ASAP</span>';
+      const label=Number(d.slice(5,7))+'월 '+Number(d.slice(8,10))+'일';
+      if(d<base) return `<span class="wo-late">${label} 지남</span>`;
+      const soon=new Date(base+'T00:00:00Z'); soon.setUTCDate(soon.getUTCDate()+3);
+      return d<=soon.toISOString().slice(0,10)?`<span class="wo-soon">${label}</span>`:`<span>${label}</span>`; };
+    const row=o=>{ const plan=num(o['계획수량']), prod=num(o['생산수량']);
+      const pct=plan>0?Math.min(100,Math.round(prod/plan*100)):0;
+      return `<div class="wo-dash-line"><div class="wo-dash-top"><span><b>${esc(o['번호'])}</b>&nbsp;&nbsp;${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</span><span class="wo-dash-right">${woBadge(o)}${due(o)}</span></div>${o['상태']==='작업중'?`<div class="wo-dash-sub">${fmt(prod)} / ${fmt(plan)}M</div><div class="wo-bar"><i style="width:${pct}%"></i></div>`:''}</div>`; };
+    return `<div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">작업지시 현황</h3><a href="#" onclick="go('wo');return false;" class="dash-link" style="margin:0">작업지시 →</a></div>
+    <div class="wo-summary"><span class="wo-c-wait">대기 ${cnt('대기')}</span><span class="wo-c-work">작업중 ${cnt('작업중')}</span><span class="wo-c-done">작업완료 ${cnt('작업완료')}</span><span class="wo-c-ship">출고완료 ${cnt('출고완료')}</span></div>
+    ${list.length?`<div class="wo-dash-scroll">${list.map(row).join('')}</div>`:'<div class="dash-sub" style="margin-top:8px">진행 중인 작업지시가 없습니다.</div>'}
+    </div>`;
+  })();
   return `<div class="dash-head"><h2>현황판</h2><label class="dash-date">기준일 <input type="date" value="${base}" onchange="state.baseDate=this.value;render()"></label></div>
   <h3 class="dash-sec">오늘 생산 현황</h3>
   <div class="dash-grid3">${machines.map(card).join('')}</div>
   <div class="dash-grid2">${moveCard('입고',mi.rows,'in')}${moveCard('출고',mo.rows,'out')}</div>
   ${neg.length?`<div class="warn">⚠ 재고 부족 ${neg.length}건 (3,000M 미만)&nbsp;&nbsp;<a href="#" onclick="go('inv');return false;">재고에서 확인 →</a></div>`:''}
+  ${woCard}
   <div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">최근 설비점검 <span class="dash-sub">(12개월)</span></h3><a href="#" onclick="go('insp');return false;" class="dash-link" style="margin:0">전체 보기 →</a></div>
   ${(()=>{ const end=new Date(base+'T00:00:00Z'); const start=new Date(end); start.setUTCFullYear(start.getUTCFullYear()-1); const rows=insp.rows.filter(r=>{ const d=String(r['날짜']||'').slice(0,10); const t=Date.parse(d+'T00:00:00Z'); return Number.isFinite(t)&&t>=start.getTime()&&t<=end.getTime(); }).sort((a,b)=>String(b['날짜']).localeCompare(String(a['날짜']))||(b._sheetRow||0)-(a._sheetRow||0)); return rows.length?`<div class="insp-scroll">${rows.map(r=>`<div class="dash-line insp-line">${esc(String(r['날짜']).slice(0,10))}&nbsp;&nbsp;<b>${esc(r['설비'])}</b>&nbsp;&nbsp;${esc(r['점검항목'])}&nbsp;&nbsp;<span class="badge">${esc(r['상태'])}</span>${r['비고']?' · '+esc(r['비고']):''}</div>`).join('')}</div>`:'<div class="dash-sub" style="margin-top:12px">최근 12개월 설비점검 기록이 없습니다.</div>'; })()}
   </div>`;
