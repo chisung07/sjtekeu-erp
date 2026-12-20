@@ -68,17 +68,6 @@ async function setState(key, value) {
   await ensureSchema();
   await q(`INSERT INTO sync_state(key,value,updated_at) VALUES($1,$2,now()) ON CONFLICT(key) DO UPDATE SET value=$2, updated_at=now()`, [key, JSON.stringify(value)]);
 }
-// 작업지시 NEW 배지: 계정별 읽음 시각만 sync_state에 따로 둔다. 작업지시 데이터 자체는 건드리지 않는다.
-// 기준 시각(배포 후 첫 확인 시점) 이전 작업지시는 전원 읽은 것으로 본다.
-async function woReadBaseline() {
-  let s = await getState('woReadBaseline');
-  if (!s || !s.at) { s = { at: Date.now() }; await setState('woReadBaseline', s); }
-  return s.at;
-}
-async function woSeenAt(email) {
-  const s = await getState('woRead:' + email);
-  return (s && s.seenAt) ? s.seenAt : await woReadBaseline();
-}
 let readyCache = { t: 0, v: false };
 async function dbReady(force = false) {
   if (!DATABASE_URL) return false;
@@ -745,19 +734,6 @@ async function handleDbApi(req, res) {
       await updateRecord(row, data);
       return send(200, { ok: true, row: row.sheet_row });
     }
-    if (p === '/api/workorders/new-badge' && method === 'GET') {
-      const email = String((req.session && req.session.email) || '').toLowerCase();
-      if (!email) return send(200, { ok: true, hasNew: false });
-      const seenAt = await woSeenAt(email);
-      const r = await q(`SELECT MAX(created_at) AS latest FROM workorders WHERE dataset='workorders' AND deleted_at IS NULL`);
-      const latest = r.rows[0] && r.rows[0].latest ? new Date(r.rows[0].latest).getTime() : 0;
-      return send(200, { ok: true, hasNew: latest > seenAt });
-    }
-    if (p === '/api/workorders/read' && method === 'POST') {
-      const email = String((req.session && req.session.email) || '').toLowerCase();
-      if (email) await setState('woRead:' + email, { seenAt: Date.now() });
-      return send(200, { ok: true, hasNew: false });
-    }
     if (p === '/api/workorders' && method === 'GET') {
       const rows = (await enrichWorkOrders(await listRecords('workorders'))).filter(o => o['번호'] || o['거래처']);
       return send(200, { ok: true, rows });
@@ -768,15 +744,9 @@ async function handleDbApi(req, res) {
       const prefix = `WO-${todayKST().replace(/-/g, '').slice(2)}-`;
       const seq = rows.map(r => String(r.data['번호'] || '')).filter(n => n.startsWith(prefix)).reduce((mx, n) => Math.max(mx, Number(n.slice(prefix.length)) || 0), 0) + 1;
       const number = prefix + String(seq).padStart(2, '0');
-      try { await woReadBaseline(); } catch (e) { /* 배지 기준 실패가 등록을 막으면 안 된다 */ }
       const row = await insertTop('workorders', { 거래처: b['거래처'], 등록일: todayKST(), 제품: b['제품'], 규격: b['규격'], 계획수량: b['계획수량'] || '',
         납품일자: b['납품일자'] || '', 출고일: '', 비고: b['비고'] || '', 번호: number, 생산수량: 0,
         상태: ['대기', '보류'].includes(b['상태']) ? b['상태'] : '대기', 세분화규격: b['세분화규격'] || '' });
-      // 등록한 본인에게는 NEW가 뜨지 않게 읽음 처리한다. 실패해도 등록 결과는 그대로 돌려준다.
-      try {
-        const email = String((req.session && req.session.email) || '').toLowerCase();
-        if (email) await setState('woRead:' + email, { seenAt: Date.now() });
-      } catch (e) { /* 배지 기록 실패는 무시 */ }
       return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id });
     }
     if ((m = p.match(/^\/api\/workorders\/(\d+)\/complete$/)) && method === 'POST') {
