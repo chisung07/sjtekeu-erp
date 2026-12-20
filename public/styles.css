@@ -256,6 +256,7 @@ body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card
 .sidebar button.active{background:var(--blue);color:#fff}
 .side-section{font-size:11px;padding:10px 10px 4px;letter-spacing:.06em;margin:0}
 .side-wait{background:#e8590c;color:#fff}
+.side-ndot{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#e03131;color:#fff;font-size:11px;font-weight:900;flex:none}
 @media(max-width:900px){.sidebar{width:100%;height:auto;position:static}.brand{padding-bottom:6px}.sidebar button svg{display:none}}
 /* 메뉴 간격 축소, 다크모드·로그아웃 구분 */
 .sidebar{gap:2px}
