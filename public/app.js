@@ -974,11 +974,17 @@ function rajiOpenOrders(){
   return (rajiData.orders||[]).filter(o=>o['상태']!=='출고완료')
     .sort((a,b)=>((rank[a['상태']]??4)-(rank[b['상태']]??4))||String(b['등록일']||'').localeCompare(String(a['등록일']||'')));
 }
+function rajiRecordView(r){
+  // 작성된 성적서의 생산량·상태는 저장 당시 값이 아니라 작업지시 현재 값으로 보여준다.
+  const o=r&&r['작업지시번호']?(rajiData.orders||[]).find(x=>x['번호']===r['작업지시번호']):null;
+  if(!o) return r;
+  return {...r, 생산량:o['생산수량']??r['생산량'], 상태:o['상태']==='출고완료'?'출고완료':o['상태']==='작업완료'?'생산완료':'생산중'};
+}
 function rajiItems(){
   // 최근 출고 건: 출고 대기(작업완료·출고 전) 맨 위 + 성적서 기록/라지 출고 + 오늘 생산중
   const items=[], seen=new Set();
   const openWo=new Set(rajiOpenOrders().map(o=>o['번호']));
-  (rajiData.records||[]).forEach(r=>{
+  (rajiData.records||[]).map(rajiRecordView).forEach(r=>{
     if(r['작업지시번호']&&openWo.has(r['작업지시번호'])&&r['상태']!=='출고완료') return;
     items.push({key:'rec:'+r.id, 날짜:r['출고일'], 규격:r['규격'], 생산량:r['생산량'], 상태:r['상태']||'출고완료', 체크:r['체크리스트작성'], 성적:r['성적서작성'], 작업지시번호:r['작업지시번호'], record:r});
     if(r['작업지시번호']) seen.add(r['작업지시번호']);
@@ -995,12 +1001,12 @@ function rajiItems(){
 async function rajiPage(){
   rajiData=await api('/api/raji?ts='+Date.now());
   if(!rajiDraft) restoreRajiDraft();
-  if(rajiDraft){ const rec=(rajiData.records||[]).find(x=>(rajiDraft.id&&x.id===rajiDraft.id)||(rajiDraft.작업지시번호&&x['작업지시번호']===rajiDraft.작업지시번호)); if(rajiSaved&&rec&&hasRajiContent(rec)&&(!rajiDraft.id||rajiDraft.id===rec.id)){ rajiDraft=JSON.parse(JSON.stringify(rec)); rajiSaved=true; rajiSelectedKey='rec:'+rec.id; } }
+  if(rajiDraft){ const rec=(rajiData.records||[]).find(x=>(rajiDraft.id&&x.id===rajiDraft.id)||(rajiDraft.작업지시번호&&x['작업지시번호']===rajiDraft.작업지시번호)); if(rajiSaved&&rec&&hasRajiContent(rec)&&(!rajiDraft.id||rajiDraft.id===rec.id)){ rajiDraft=JSON.parse(JSON.stringify(rajiRecordView(rec))); rajiSaved=true; rajiSelectedKey='rec:'+rec.id; } }
   if(!rajiDraft){
     const open=rajiOpenOrders()[0], first=rajiItems()[0];
     if(open){
       const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===open['번호']);
-      rajiDraft=rec?JSON.parse(JSON.stringify(rec)):{...newRajiDraft(),규격:(open['제품']+' '+open['규격']).trim(),작업지시번호:open['번호']||'',생산량:open['생산수량']||'',상태:open['상태']==='작업완료'?'생산완료':'생산중'};
+      rajiDraft=rec?JSON.parse(JSON.stringify(rajiRecordView(rec))):{...newRajiDraft(),규격:(open['제품']+' '+open['규격']).trim(),작업지시번호:open['번호']||'',생산량:open['생산수량']||'',상태:open['상태']==='작업완료'?'생산완료':'생산중'};
       rajiSelectedKey='open:'+open['번호']; rajiSaved=!!rec;
     } else {
       rajiDraft=first?draftFromItem(first):newRajiDraft(); rajiSelectedKey=first?first.key:'';
@@ -1037,7 +1043,7 @@ function rajiListHtml(){
     <span class="raji-check-label">성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
 }
 function rajiSavedListHtml(){
-  let records=[...(rajiData.records||[])].sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
+  let records=[...(rajiData.records||[])].map(rajiRecordView).sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
   if(rajiMonth) records=records.filter(r=>String(r['출고일']).slice(0,7)===rajiMonth);
   else { const from=new Date(); from.setMonth(from.getMonth()-1); const fromStr=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(from); records=records.filter(r=>String(r['출고일']).slice(0,10)>=fromStr); }
   if(!records.length) return '<div class="dash-sub">작성된 성적서가 없습니다.</div>';
@@ -1050,7 +1056,7 @@ function rajiSavedListHtml(){
 }
 function newRajiDraft(){ return {id:'', 출고일:today(), 규격:'612#ALGCPE 40*850', 작업지시번호:'', 상태:'생산완료', 생산량:'', lotRanges:[], defects:[], measures:{al:['','','','',''],gc:['','','','',''],weight:['','','','','']}}; }
 function draftFromItem(i){
-  if(i.record) return JSON.parse(JSON.stringify(i.record));
+  if(i.record) return JSON.parse(JSON.stringify(rajiRecordView(i.record)));
   const d=newRajiDraft();
   d.출고일=String(i.날짜).slice(0,10)||today(); d.규격=i.규격; d.생산량=i.생산량||''; d.작업지시번호=i.작업지시번호||'';
   d.상태=i.상태==='생산중'?'생산중':(i.대기?'생산완료':'출고완료');
@@ -1064,7 +1070,7 @@ window.selectRajiOrder=i=>{ const o=rajiOpenOrders()[i]; if(!o) return; if(rajiS
   const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===d.작업지시번호);
   let stored=storedRajiDraft(rajiSelectedKey,d.작업지시번호,d.규격,d.출고일); if(rec&&hasRajiContent(rec)&&(!stored||!stored.draft.id||stored.draft.id===rec.id)) stored=null;
   if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||2; }
-  else { rajiDraft=rec?JSON.parse(JSON.stringify(rec)):d; rajiSaved=!!rec; rajiStep=2; }
+  else { rajiDraft=rec?JSON.parse(JSON.stringify(rajiRecordView(rec))):d; rajiSaved=!!rec; rajiStep=2; }
   persistRajiDraft(); render(); };
 window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; persistRajiDraft(); render(); };
 let rajiAutosaveTimer=null;
