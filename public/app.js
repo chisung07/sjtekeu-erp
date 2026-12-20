@@ -435,7 +435,7 @@ async function dashboard(){
     const cnt=st=>workOrders.filter(o=>(o['상태']||'대기')===st).length;
     const list=workOrders.filter(o=>(o['상태']||'대기')!=='출고완료')
       .sort((a,b)=>{ const da=String(a['납품일자']||'').slice(0,10), db=String(b['납품일자']||'').slice(0,10);
-        if(!da&&db) return 1; if(da&&!db) return -1;
+        if(!da&&db) return -1; if(da&&!db) return 1;
         return da.localeCompare(db)||String(a['번호']||'').localeCompare(String(b['번호']||'')); });
     const due=o=>{ const d=String(o['납품일자']||'').slice(0,10); if(!d) return '<span>ASAP</span>';
       const label=Number(d.slice(5,7))+'월 '+Number(d.slice(8,10))+'일';
