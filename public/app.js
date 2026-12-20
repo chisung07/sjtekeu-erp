@@ -824,7 +824,7 @@ window.openWoForm=row=>{
   <label>세분화 규격 (작업 참고사항)</label><input name="세분화규격" value="${esc(o['세분화규격']||'')}" placeholder="예: 세부 치수·조건 등 작업자가 참고할 내용">
   <label>계획 수량(M)</label><input type="number" name="계획수량" min="0" value="${esc(String(o['계획수량']??'').replace(/,/g,''))}">
   <label>납품일자 (비우면 ASAP)</label><input type="date" name="납품일자" value="${esc(String(o['납품일자']||'').slice(0,10))}">
-  ${row?'':`<label>상태</label><select name="상태"><option>대기</option><option>보류</option></select>`}
+  ${row?`<label>상태</label><select name="상태">${['대기','작업중','작업완료','보류'].map(x=>`<option${(o['상태']||'대기')===x?' selected':''}>${x}</option>`).join('')}</select><p style="color:#667085;margin:4px 0 0">대기·작업중은 생산량에 따라 자동으로 표시됩니다. 완료를 잘못 눌렀으면 여기서 대기나 작업중으로 바꾸면 됩니다.${o['상태']==='출고완료'?' 출고완료는 출고 기록으로 정해져 여기서 바꿀 수 없습니다.':''}</p>`:`<label>상태</label><select name="상태"><option>대기</option><option>보류</option></select>`}
   <label>비고</label><input name="비고" value="${esc(o['비고']||'')}">
   <button class="primary" type="submit">${row?'수정 저장':'저장 (번호 자동 부여)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
@@ -832,7 +832,8 @@ window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
   if(!b['거래처']||!b['제품']||!b['규격']){ alert('거래처·제품·규격을 입력하세요.'); return false; }
   if(row){
     const o=workOrders.find(x=>x._sheetRow===row);
-    if(o) Object.assign(o,{거래처:b['거래처'],제품:b['제품'],규격:b['규격'],세분화규격:b['세분화규격']||'',계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',비고:b['비고']||''});
+    if(o){ Object.assign(o,{거래처:b['거래처'],제품:b['제품'],규격:b['규격'],세분화규격:b['세분화규격']||'',계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',비고:b['비고']||''});
+      if(o['상태']!=='출고완료'&&b['상태']){ o['수동완료']=b['상태']==='작업완료'?'Y':''; o['상태']=b['상태']==='작업완료'?'작업완료':b['상태']==='보류'?'보류':(Number(o['생산수량'])>0||(o['작업호기']||[]).length?'작업중':'대기'); } }
     syncWoCache(); closeModal(); render();
     optimisticSave(()=>api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workorders']);
   } else {
