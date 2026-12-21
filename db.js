@@ -441,14 +441,17 @@ async function bomSumsFromProduction() {
 }
 async function inventoryItems() {
   // 재고 기준값은 0으로 두고 현재 입고-출고만 반영한다.
-  const r = await q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL`);
+  const r = await q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL ORDER BY dataset ASC`);
   const map = new Map();
   for (const row of r.rows) {
     const category = String(row.data['품목'] || '').trim();
     const spec = String(row.data['규격'] || '').trim();
     if (!category || !spec) continue;
     const key = category + '|' + spec;
-    if (!map.has(key)) map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 });
+    if (!map.has(key)) {
+      if (row.dataset !== 'moveIn') continue;
+      map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 });
+    }
     const x = map.get(key);
     if (row.dataset === 'moveIn') x.inQty += numVal(row.data['수량']);
     else x.outQty += numVal(row.data['수량']);
