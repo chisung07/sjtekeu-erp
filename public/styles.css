@@ -386,3 +386,6 @@ thead th{text-align:center}
 .wo-bar{flex:1;min-width:60px;height:5px;border-radius:999px;background:rgba(128,128,128,.22);overflow:hidden}
 .wo-bar i{display:block;height:100%;background:#2b8a3e;border-radius:999px}
 .wo-late{color:#e03131;font-weight:800}.wo-soon{color:#e8590c;font-weight:800}
+
+.cell-link{background:none;border:0;padding:0;min-height:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.cell-link:hover{text-decoration:underline}
