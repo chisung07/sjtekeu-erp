@@ -303,6 +303,34 @@ async function registerInboundMaster(data) {
   return added;
 }
 
+// 작업지시 저장 때 목록에 없는 거래처·제품·규격이면 기준정보에 자동 등록한다.
+async function registerWorkOrderMaster(data) {
+  const added = [];
+  const client = String(data['거래처'] || '').trim();
+  const item = String(data['제품'] || '').trim();
+  const spec = String(data['규격'] || '').trim();
+  const doc = await getDoc('master_lists', 'lists', 'lists');
+  const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []]));
+  let changed = false;
+  for (const [key, value] of [['거래처', client], ['품목', item], ['제품규격', spec]]) {
+    if (!value) continue;
+    const arr = lists[key] || [];
+    if (!arr.includes(value)) { lists[key] = [...arr, value]; changed = true; added.push(key); }
+  }
+  if (changed) await putDoc('master_lists', 'lists', 'lists', { lists }, '입력목록');
+  if (item) {
+    const cdoc = await getDoc('categories', 'cat_out', 'cat_out');
+    const categories = [...new Set([...(CATEGORY_FALLBACK.out.categories || []), ...((cdoc && cdoc.data.categories) || [])])];
+    const specs = { ...CATEGORY_FALLBACK.out.specs, ...((cdoc && cdoc.data.specs) || {}) };
+    let cchanged = false;
+    if (!categories.includes(item)) { categories.push(item); cchanged = true; added.push('출고품목'); }
+    const itemSpecs = [...(specs[item] || [])];
+    if (spec && !itemSpecs.includes(spec)) { itemSpecs.push(spec); specs[item] = itemSpecs; cchanged = true; added.push('출고규격'); }
+    if (cchanged) await putDoc('categories', 'cat_out', 'cat_out', { categories, specs }, '출고구분');
+  }
+  return added;
+}
+
 // ---- 작업지시/BOM 업무 규칙 (시트 방식과 동일) ----
 function woStatus(o, machines = [], shipped = null) {
   if (shipped) return '출고완료';
@@ -776,7 +804,9 @@ async function handleDbApi(req, res) {
         const email = String((req.session && req.session.email) || '').toLowerCase();
         if (email) await setState('woNRead:' + email, { seenAt: Date.now() });
       } catch (e) { /* N 기록 실패는 무시 */ }
-      return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id });
+      let registered = [];
+      try { registered = await registerWorkOrderMaster(b); } catch (e) { /* 자동 등록 실패가 작업지시 등록을 막으면 안 된다 */ }
+      return send(200, { ok: true, 번호: number, row: row.sheet_row, id: row.id, registered });
     }
     if ((m = p.match(/^\/api\/workorders\/(\d+)\/complete$/)) && method === 'POST') {
       const row = req.query.id ? await getById('workorders', req.query.id) : await getByRow('workorders', m[1]);
@@ -797,7 +827,9 @@ async function handleDbApi(req, res) {
         next['상태'] = b['상태'] === '보류' ? '보류' : b['상태'] === '작업완료' ? '작업완료' : '대기';
       }
       await updateRecord(row, next);
-      return send(200, { ok: true, row: row.sheet_row });
+      let registered = [];
+      try { registered = await registerWorkOrderMaster(b); } catch (e) { /* 자동 등록 실패가 작업지시 수정을 막으면 안 된다 */ }
+      return send(200, { ok: true, row: row.sheet_row, registered });
     }
     if (p === '/api/raji' && method === 'GET') {
       const records = (await listRecords('raji')).map(r => ({ ...r.data, _sheetRow: r.sheet_row }));
