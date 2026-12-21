@@ -498,14 +498,14 @@ async function inventoryPage(){
   const d=await api('/api/inventory'); invItems=d.items;
   const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
   curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
-  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}"><b>${fmt(x.stock)}M</b>${x.low?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}"><b>${fmt(x.stock)}M</b>${x.low?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
   const filter=state.invFilter||'전체';
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
-  <p style="color:#667085">현재고 = 입고량 - 출고량 + 조정값입니다. 수치가 실제와 다르면 조정 버튼으로 맞출 수 있습니다.</p>
+  <p style="color:#667085">현재고 = 입고량 - BOM 사용량 + 조정값입니다. 수치가 실제와 다르면 조정 버튼으로 맞출 수 있습니다.</p>
   <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
   <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
-  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량</th><th class="num">조정값</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">BOM 사용량</th><th class="num">조정값</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 window.setInvFilter=f=>{ state.invFilter=f; render(); };
@@ -521,7 +521,7 @@ window.onInvSearch=q=>{
 window.openAdjust=(category,spec)=>{
   const x=curRows[category+'|'+spec]||{};
   openModal(`<h3>재고 조정</h3><p>${esc(category)} · <b>${esc(spec)}</b></p>
-  <p style="color:#667085">입고 ${numFmt(x.inQty)}M - 출고 ${numFmt(x.outQty)}M + 조정값 = 현재고 ${numFmt(x.stock)}M</p>
+  <p style="color:#667085">입고 ${numFmt(x.inQty)}M - BOM 사용량 ${numFmt(x.bomQty)}M + 조정값 = 현재고 ${numFmt(x.stock)}M</p>
   <form onsubmit="return submitAdjust(event,'${esc(category)}','${esc(spec)}')">
   <label>실제 현재고(M)</label><input type="number" name="target" value="${esc(x.stock)}">
   <p style="color:#667085">실제 재고 수량을 적으면 조정값이 자동으로 계산됩니다.</p>
@@ -530,7 +530,7 @@ window.openAdjust=(category,spec)=>{
 window.submitAdjust=(e,category,spec)=>{ e.preventDefault(); const b=formData(e.target);
   const x=invItems.find(i=>i.category===category&&i.spec===spec);
   const target=b.target===''?0:Number(b.target)||0;
-  const adjust=x?target-((Number(x.inQty)||0)-(Number(x.outQty)||0)):0;
+  const adjust=x?target-((Number(x.inQty)||0)-(Number(x.bomQty)||0)):0;
   if(x){ x.adjustQty=adjust; x.stock=target; x.low=['알루미늄','유리섬유','필름'].includes(x.category)&&x.stock<3000; x.negative=x.stock<0;
     patchCache('/api/inventory',v=>{ v.items=invItems; v.lowCount=invItems.filter(i=>i.low).length; v.negativeCount=invItems.filter(i=>i.stock<0).length; }); }
   closeModal(); render();
