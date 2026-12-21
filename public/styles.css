@@ -380,10 +380,10 @@ thead th{text-align:center}
 .wo-dash-scroll::-webkit-scrollbar-thumb{background:#94a3b8;border-radius:5px;border:2px solid #fff}
 .wo-dash-line{padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
 .wo-dash-line:last-child{border-bottom:0}
-.wo-dash-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.wo-dash-top{display:grid;grid-template-columns:minmax(0,1fr) 180px 110px auto;gap:8px;align-items:center}
 .wo-dash-right{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
 .wo-dash-name{white-space:nowrap}.wo-dash-sub{color:var(--muted);font-size:12px;white-space:nowrap}
-.wo-bar{flex:1;min-width:60px;height:5px;border-radius:999px;background:rgba(128,128,128,.22);overflow:hidden}
+.wo-bar{width:180px;flex:none;height:5px;border-radius:999px;background:rgba(128,128,128,.22);overflow:hidden}
 .wo-bar i{display:block;height:100%;background:#2b8a3e;border-radius:999px}
 .wo-late{color:#e03131;font-weight:800}.wo-soon{color:#e8590c;font-weight:800}
 
