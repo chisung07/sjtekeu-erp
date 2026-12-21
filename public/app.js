@@ -498,14 +498,14 @@ async function inventoryPage(){
   const d=await api('/api/inventory'); invItems=d.items;
   const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
   curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
-  curList={rows:d.items, rowHtml:x=>`<tr class="${x.stock<3000?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num">${fmt(x.baseQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num ${x.stock<3000?'neg':''}"><b>${fmt(x.stock)}M</b>${x.stock<3000?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.stock<3000?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num ${x.stock<3000?'neg':''}"><b>${fmt(x.stock)}M</b>${x.stock<3000?' <span class="badge st-hold">재고 부족</span>':''}</td></tr>`};
   const filter=state.invFilter||'전체';
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
-  <p style="color:#667085">현재고 = 시트 재고 - 생산에 쓴 자재 차감(BOM)입니다. 생산량을 저장하면 자재 규격 재고에서 자동으로 차감됩니다.</p>
+  <p style="color:#667085">현재고 = 입고량 - 출고량입니다.</p>
   <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
   <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
-  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량(사용)</th><th class="num">자재재고</th><th class="num">조정값</th><th class="num">BOM차감</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">출고량</th><th class="num">현재고</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 window.setInvFilter=f=>{ state.invFilter=f; render(); };
