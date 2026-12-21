@@ -488,7 +488,7 @@ async function movementsPage(type){
   const label=type==='in'?'입고':'출고';
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, endpoint:`/api/movements?type=${type}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${type==='out'?`<td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>`:''}<td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${esc(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}</div>
+  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}<button onclick="downloadMoveExcel('${type}')">엑셀 다운로드</button></div>
   <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
@@ -1276,6 +1276,16 @@ window.printRaji=()=>{ document.body.classList.add('printing'); const st=documen
 
 init();
 
+window.downloadMoveExcel=type=>{
+  const label=type==='in'?'입고':'출고';
+  const rows=(curList&&curList.filtered)||(curList&&curList.rows)||[];
+  if(!rows.length){ alert(label+' 데이터가 없습니다.'); return; }
+  const cols=type==='out'?['작업지시번호','날짜','거래처','품목','규격','수량','비고']:['날짜','거래처','품목','규격','수량','비고'];
+  const head=cols.map(c=>c==='작업지시번호'?'작업번호':c==='수량'?'수량(M)':c);
+  const csv='\ufeff'+[head.join(','),...rows.map(r=>cols.map(c=>'"'+String(r[c]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=label+(state.month?'_'+state.month:'')+'.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
 window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={prod2:'2호기',work2:'2호기데이터',prod5:'5호기',work5:'5호기데이터',prod3:'3호기',work3:'3호기데이터',moveIn:'입고',moveOut:'출고',workorders:'작업지시',inspections:'설비점검',recipes:'레시피',raji:'성적서'};
   for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
     const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
