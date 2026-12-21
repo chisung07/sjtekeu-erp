@@ -454,6 +454,9 @@ async function inventoryItems() {
     if (!map.has(key)) map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 });
     map.get(key).inQty += numVal(row.data['수량']);
   }
+  for (const key of Object.keys(adjustments || {})) {
+    if (!map.has(key)) { const [category, spec] = key.split('|'); map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 }); }
+  }
   return [...map.values()]
     .map(x => { const adjustQty = numVal((adjustments || {})[x.category + '|' + x.spec]); const bomQty = numVal(bom[x.category + '|' + x.spec]); const stock = x.inQty - bomQty + adjustQty; return { ...x, adjustQty, bomQty, stock, negative: stock < 0, low: ['알루미늄','유리섬유','필름'].includes(x.category) && stock < 3000 }; })
     .sort((a, b) => a.category.localeCompare(b.category) || a.spec.localeCompare(b.spec));
@@ -755,11 +758,16 @@ async function handleDbApi(req, res) {
     if (p === '/api/inventory/adjust' && method === 'PATCH') {
       const category = String(b.category || '').trim(), spec = String(b.spec || '').trim();
       if (!category || !spec) return send(400, { ok: false, error: '구분과 규격이 필요합니다.' });
-      const adjust = b.adjust === '' || b.adjust == null ? 0 : Number(b.adjust);
+      let adjust = b.adjust === '' || b.adjust == null ? 0 : Number(b.adjust);
+      if (b.target != null && b.target !== '') {
+        const target = Number(b.target);
+        if (!Number.isFinite(target)) return send(400, { ok: false, error: '현재고는 숫자여야 합니다.' });
+        const cur = (await inventoryItems()).find(x => x.category === category && x.spec === spec);
+        adjust = cur ? cur.adjustQty + target - cur.stock : target;
+      }
       if (!Number.isFinite(adjust)) return send(400, { ok: false, error: '조정값은 숫자여야 합니다.' });
       const adjustments = (await getState('inventoryAdjustments').catch(() => null)) || {};
-      if (adjust) adjustments[category + '|' + spec] = adjust;
-      else delete adjustments[category + '|' + spec];
+      adjustments[category + '|' + spec] = adjust;
       await setState('inventoryAdjustments', adjustments);
       return send(200, { ok: true });
     }
