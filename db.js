@@ -441,7 +441,9 @@ async function bomSumsFromProduction() {
 }
 async function inventoryItems() {
   // 재고 기준값은 0으로 두고 현재 입고-출고만 반영한다.
-  const r = await q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL ORDER BY dataset ASC`);
+  const [r, adjustments] = await Promise.all([
+    q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL ORDER BY dataset ASC`),
+    getState('inventoryAdjustments').catch(() => null)]);
   const map = new Map();
   for (const row of r.rows) {
     const category = String(row.data['품목'] || '').trim();
@@ -457,7 +459,7 @@ async function inventoryItems() {
     else x.outQty += numVal(row.data['수량']);
   }
   return [...map.values()]
-    .map(x => ({ ...x, stock: x.inQty - x.outQty, negative: x.inQty - x.outQty < 0, low: x.inQty - x.outQty < 3000 }))
+    .map(x => { const adjustQty = numVal((adjustments || {})[x.category + '|' + x.spec]); const stock = x.inQty - x.outQty + adjustQty; return { ...x, adjustQty, stock, negative: stock < 0, low: stock < 3000 }; })
     .sort((a, b) => a.category.localeCompare(b.category) || a.spec.localeCompare(b.spec));
 }
 
@@ -755,13 +757,14 @@ async function handleDbApi(req, res) {
       return send(200, { ok: true, items, negativeCount: items.filter(x => x.negative).length, lowCount: items.filter(x => x.low).length });
     }
     if (p === '/api/inventory/adjust' && method === 'PATCH') {
-      const r = await q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL AND sheet_row=$1 AND data->>'category'=$2`, [Number(b.row), b.category]);
-      const row = r.rows[0]; if (!row) return send(404, { ok: false, error: '조정할 재고 행을 찾지 못했습니다.' });
-      const adjust = b.adjust === '' || b.adjust == null ? '' : Number(b.adjust);
-      if (adjust !== '' && !Number.isFinite(adjust)) return send(400, { ok: false, error: '조정값은 숫자여야 합니다.' });
-      const delta = numVal(adjust) - numVal(row.data.adjustQty);
-      await q(`UPDATE inventory_items SET data=$2, version=version+1, updated_at=now() WHERE id=$1`,
-        [row.id, JSON.stringify({ ...row.data, adjustQty: adjust, sheetStock: numVal(row.data.sheetStock) + delta })]);
+      const category = String(b.category || '').trim(), spec = String(b.spec || '').trim();
+      if (!category || !spec) return send(400, { ok: false, error: '구분과 규격이 필요합니다.' });
+      const adjust = b.adjust === '' || b.adjust == null ? 0 : Number(b.adjust);
+      if (!Number.isFinite(adjust)) return send(400, { ok: false, error: '조정값은 숫자여야 합니다.' });
+      const adjustments = (await getState('inventoryAdjustments').catch(() => null)) || {};
+      if (adjust) adjustments[category + '|' + spec] = adjust;
+      else delete adjustments[category + '|' + spec];
+      await setState('inventoryAdjustments', adjustments);
       return send(200, { ok: true });
     }
     if (p === '/api/inspection' && method === 'GET')
