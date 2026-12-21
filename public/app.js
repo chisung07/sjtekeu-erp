@@ -491,7 +491,7 @@ async function movementsPage(type){
   const label=type==='in'?'입고':'출고';
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, endpoint:`/api/movements?type=${type}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${type==='out'?`<td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>`:''}<td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${numFmt(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}<button onclick="downloadMoveExcel('${type}')">엑셀 다운로드</button></div>
+  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${type==='in'?`<label class="primary" style="cursor:pointer;padding:8px 14px;border-radius:8px">송장 사진<input type="file" accept="image/*" style="display:none" onchange="readInvoice(this)"></label>`:''}${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}<button onclick="downloadMoveExcel('${type}')">엑셀 다운로드</button></div>
   <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
@@ -499,7 +499,7 @@ async function inventoryPage(){
   const d=await api('/api/inventory'); invItems=d.items;
   const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
   curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
-  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}"><b>${fmt(x.stock)}M</b>${x.low?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}">${x.low?'<span class="badge st-hold">재고 부족</span> ':''}<b>${fmt(x.stock)}M</b></td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
   const filter=state.invFilter||'전체';
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
@@ -827,6 +827,57 @@ window.submitWork=(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formDa
   optimisticSave(()=>row?api(`/api/workdata/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
                        :api('/api/workdata',{method:'POST',body:JSON.stringify(b),keepCache:true}),null,['/api/workdata']);
   return false; };
+window.readInvoice=input=>{
+  const file=input.files[0]; if(!file)return;
+  const img=new Image(); img.onload=async()=>{
+    const scale=Math.min(1,1600/Math.max(img.width,img.height));
+    const c=document.createElement('canvas'); c.width=Math.round(img.width*scale); c.height=Math.round(img.height*scale);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(img.src);
+    openModal('<h3>송장 읽는 중…</h3>');
+    try{
+      const r=await api('/api/invoice-ocr',{method:'POST',body:JSON.stringify({image:c.toDataURL('image/jpeg',0.85)})});
+      const d=r.data||{}, rows=d.rows||[];
+      window._invoice={...d,rows};
+      openModal(`<h3>송장 확인</h3>
+      <label>거래처</label><input id="inv-customer" value="${esc(d['거래처']||'')}">
+      <label>날짜</label><input type="date" id="inv-date" value="${esc(d['날짜']||today())}">
+      ${rows.map((x,i)=>`<div style="display:flex;gap:6px;margin:6px 0">
+        <input id="inv-item-${i}" value="${esc(x['품목']||'')}" style="flex:1">
+        <input id="inv-spec-${i}" value="${esc(x['규격']||'')}" style="flex:1">
+        <input id="inv-qty-${i}" type="number" step="any" value="${esc(x['수량']||'')}" style="width:90px">
+        <select id="inv-unit-${i}"><option ${x['단위']!=='KG'?'selected':''}>M</option><option ${x['단위']==='KG'?'selected':''}>KG</option></select>
+      </div>`).join('')||'<p>읽은 항목이 없습니다.</p>'}
+      <button class="primary" onclick="saveInvoice()">입고 등록</button> <button type="button" onclick="closeModal()">취소</button>`);
+    }catch(e){ openModal(`<h3>송장 읽기 실패</h3><p>${esc(e.message)}</p><button type="button" onclick="closeModal()">닫기</button>`); }
+  }; img.src=URL.createObjectURL(file);
+};
+window.saveInvoice=async()=>{
+  const d=window._invoice||{}, rows=d.rows||[];
+  const customer=document.querySelector('#inv-customer').value.trim();
+  const date=document.querySelector('#inv-date').value||today();
+  // 같은 품목·규격·단위는 합쳐서 등록한다.
+  const merged={};
+  rows.forEach((x,i)=>{
+    const item=document.querySelector('#inv-item-'+i).value.trim();
+    const spec=document.querySelector('#inv-spec-'+i).value.trim();
+    const qty=Number(document.querySelector('#inv-qty-'+i).value)||0;
+    const unit=document.querySelector('#inv-unit-'+i).value;
+    const k=item+'|'+spec+'|'+unit;
+    if(!merged[k]) merged[k]={item,spec,qty:0,unit};
+    merged[k].qty+=qty;
+  });
+  for(const x of Object.values(merged)){
+    let qty=x.qty, note='';
+    if(x.item==='알루미늄'&&x.unit==='KG'){
+      const r=kgToM(x.qty,x.spec); qty=r.saved;
+      note=`${x.qty}kg / 환산 ${r.raw.toLocaleString('ko-KR')}M`;
+    }
+    await api('/api/movements',{method:'POST',body:JSON.stringify({type:'in','날짜':date,'거래처':customer,'품목':x.item,'규격':x.spec,'수량':String(qty),'비고':note})});
+  }
+  closeModal(); render();
+};
+
 window.openMoveForm=(t,row,copy)=>{
   const label=t==='in'?'입고':'출고', src=row?curRows[row]||{}:{}, r=copy?{...src,'날짜':today()}:src, edit=!!row&&!copy;
   const cat=categories[t]||{categories:[],specs:{}};
