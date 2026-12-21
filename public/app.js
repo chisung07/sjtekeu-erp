@@ -867,13 +867,13 @@ window.setMoveUnit=u=>{ const f=document.querySelector('#move-form'); if(!f)retu
   updateKgPreview(); };
 window.kgToM=(kg,spec)=>{ const m=String(spec||'').match(/([\d.]+)\s*\*\s*([\d.]+)/); if(!m)return 0;
   const raw=Number(kg)/2.71/Number(m[2])/Number(m[1])*1000000;
-  return {raw:Math.floor(raw), saved:Math.floor(raw/1000)*1000+(raw%1000>=900?1000:0)}; };
+  return {raw:Math.floor(raw), saved:Math.floor(raw/1000)*1000+(raw%1000>=500?1000:0)}; };
 window.updateKgPreview=()=>{ const f=document.querySelector('#move-form'); if(!f)return;
   const p=f.querySelector('#kg-preview'); if(!p)return;
   if(f.querySelector('[name="단위"]')?.value!=='KG'){ p.textContent=''; return; }
   const kg=f.querySelector('[name="수량"]').value, spec=f.querySelector('[name="규격"]').value;
   const r=kgToM(kg,spec);
-  p.textContent=r.raw?`환산 ${r.raw.toLocaleString('ko-KR')}M → 저장 수량 ${r.saved.toLocaleString('ko-KR')}M (1,000M 단위, 900 이상 올림)`:'규격을 두께*폭으로 입력하면 환산됩니다.'; };
+  p.textContent=r.raw?`환산 ${r.raw.toLocaleString('ko-KR')}M → 저장 수량 ${r.saved.toLocaleString('ko-KR')}M (1,000M 단위, 500 이상 올림)`:'규격을 두께*폭으로 입력하면 환산됩니다.'; };
 
 window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)};
   if(t==='in'&&b['품목']==='알루미늄'&&b['단위']==='KG'){
