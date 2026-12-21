@@ -392,3 +392,23 @@ thead th{text-align:center}
 .sidebar>button{white-space:nowrap}
 .side-badge{white-space:nowrap;flex:0 0 auto}
 .side-ndot{flex:0 0 auto}
+
+.wo-card{border-radius:16px;padding:18px 20px}
+.wo-summary-inline{color:var(--muted);font-size:13px;font-weight:400;margin-left:8px}
+.wo-all{color:#0071e3!important;margin:0!important}
+.wo-dash-scroll{max-height:285px;overflow-y:auto}
+.wo-dash-line{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #f0f0f2;font-size:14px}
+.wo-dash-left{flex:1;min-width:0}
+.wo-dash-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wo-dash-sub{color:var(--muted);font-size:12px;margin-top:2px}
+.wo-asap{background:#ff3b30;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;vertical-align:2px}
+.wo-bar{width:110px;height:6px;background:#e9e9ec;border-radius:999px;overflow:hidden;flex-shrink:0}
+.wo-bar i{display:block;height:100%;background:#248a3d;border-radius:999px}
+.wo-dash-qty{white-space:nowrap;color:var(--muted);font-size:13px}.wo-dash-qty b{color:var(--ink)}
+.wo-pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.wo-pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.wo-pill-work{background:#e3f4e5;color:#1d7a35}
+.wo-pill-wait{background:#fdf0dd;color:#9a5b00}
+.wo-pill-done{background:#e1effe;color:#1c5fb8}
+.wo-pill-hold{background:#f0f0f2;color:#666}
+@media(max-width:700px){.wo-bar{display:none}}
