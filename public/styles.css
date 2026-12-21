@@ -393,3 +393,7 @@ thead th{text-align:center}
 .side-badge{white-space:nowrap;flex:0 0 auto}
 .side-ndot{flex:0 0 auto}
 
+
+.seg{display:inline-flex;background:#e9e9ec;border-radius:12px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;padding:7px 16px;border-radius:9px;font-size:14px;cursor:pointer;color:var(--ink)}
+.seg button.active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600}
