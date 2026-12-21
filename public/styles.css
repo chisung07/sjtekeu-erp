@@ -389,3 +389,6 @@ thead th{text-align:center}
 
 .cell-link{background:none;border:0;padding:0;min-height:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .cell-link:hover{text-decoration:underline}
+.sidebar>button{white-space:nowrap}
+.side-badge{white-space:nowrap;flex:0 0 auto}
+.side-ndot{flex:0 0 auto}
