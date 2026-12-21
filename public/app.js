@@ -504,11 +504,24 @@ async function inventoryPage(){
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
   <p style="color:#667085">현재고 = 입고량 - BOM 사용량 + 조정값입니다. 수치가 실제와 다르면 조정 버튼으로 맞출 수 있습니다.</p>
-  <div class="toolbar">${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
+  <div class="toolbar"><button class="primary" onclick="openInvAdd()">+ 재고 등록</button>${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="pill ${filter===f?'active':''}" onclick="setInvFilter('${f}')">${f}</button>`).join('')}
   <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
   <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">BOM 사용량</th><th class="num">조정값</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
+window.openInvAdd=()=>{
+  openModal(`<h3>재고 등록</h3>
+  <form onsubmit="return submitInvAdd(event)">
+  <label>구분</label><select name="category">${['알루미늄','유리섬유','유리섬유(코팅)','필름','테이프','기타'].map(v=>`<option>${v}</option>`).join('')}</select>
+  <label>규격</label><input name="spec" required>
+  <label>실제 현재고(M)</label><input type="number" name="target" required>
+  <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.submitInvAdd=e=>{ e.preventDefault(); const b=formData(e.target);
+  api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category:b.category,spec:b.spec,target:Number(b.target)})})
+    .then(()=>{ closeModal(); render(); }).catch(err=>alert(err.message));
+  return false; };
+
 window.setInvFilter=f=>{ state.invFilter=f; render(); };
 window.onInvSearch=q=>{
   q=String(q||'').trim().toLowerCase();
