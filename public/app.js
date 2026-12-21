@@ -864,6 +864,7 @@ window.openWoForm=row=>{
   <label>비고</label><input name="비고" value="${esc(o['비고']||'')}">
   <button class="primary" type="submit">${row?'수정 저장':'저장 (번호 자동 부여)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
+const refreshMaster=()=>{ Promise.all([api('/api/lists?ts='+Date.now()),api('/api/categories?ts='+Date.now())]).then(([l,c])=>{ if(l.lists) lists=l.lists; if(c.in&&c.out) categories={in:c.in,out:c.out}; }).catch(()=>{}); };
 window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
   if(!b['거래처']||!b['제품']||!b['규격']){ alert('거래처·제품·규격을 입력하세요.'); return false; }
   if(row){
@@ -871,14 +872,14 @@ window.submitWo=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
     if(o){ Object.assign(o,{거래처:b['거래처'],제품:b['제품'],규격:b['규격'],세분화규격:b['세분화규격']||'',계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',비고:b['비고']||''});
       if(o['상태']!=='출고완료'&&b['상태']){ o['수동완료']=b['상태']==='작업완료'?'Y':''; o['상태']=b['상태']==='작업완료'?'작업완료':b['상태']==='보류'?'보류':(Number(o['생산수량'])>0||(o['작업호기']||[]).length?'작업중':'대기'); } }
     syncWoCache(); closeModal(); render();
-    optimisticSave(()=>api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b),keepCache:true}),null,['/api/workorders']);
+    optimisticSave(()=>api('/api/workorders/'+row,{method:'PUT',body:JSON.stringify(b),keepCache:true}),r=>{ if(r&&r.registered&&r.registered.length) refreshMaster(); },['/api/workorders']);
   } else {
     const prefix='WO-'+todayKST().replace(/-/g,'').slice(2)+'-';
     const seq=workOrders.filter(o=>String(o['번호']).startsWith(prefix)).reduce((mx,o)=>Math.max(mx,Number(String(o['번호']).slice(prefix.length))||0),0)+1;
     const o={거래처:b['거래처'],등록일:todayKST(),제품:b['제품'],규격:b['규격'],계획수량:b['계획수량']||'',납품일자:b['납품일자']||'',출고일:'',비고:b['비고']||'',번호:prefix+String(seq).padStart(2,'0'),생산수량:0,상태:b['상태']||'대기',세분화규격:b['세분화규격']||'',_sheetRow:4};
     shiftRows(workOrders,4,1); workOrders.unshift(o); syncWoCache(); closeModal(); render();
     optimisticSave(()=>api('/api/workorders',{method:'POST',body:JSON.stringify(b),keepCache:true}),
-      r=>{ if(r['번호']&&r['번호']!==o['번호']){ o['번호']=r['번호']; if(state.page==='wo') render(); } },['/api/workorders']);
+      r=>{ if(r['번호']&&r['번호']!==o['번호']){ o['번호']=r['번호']; if(state.page==='wo') render(); } if(r.registered&&r.registered.length) refreshMaster(); },['/api/workorders']);
   }
   return false; };
 window.openMachineSelect=number=>{
