@@ -459,7 +459,7 @@ async function inventoryItems() {
     else x.outQty += numVal(row.data['수량']);
   }
   return [...map.values()]
-    .map(x => { const adjustQty = numVal((adjustments || {})[x.category + '|' + x.spec]); const stock = x.inQty - x.outQty + adjustQty; return { ...x, adjustQty, stock, negative: stock < 0, low: stock < 3000 }; })
+    .map(x => { const adjustQty = numVal((adjustments || {})[x.category + '|' + x.spec]); const stock = x.inQty - x.outQty + adjustQty; return { ...x, adjustQty, stock, negative: stock < 0, low: ['알루미늄','유리섬유','필름'].includes(x.category) && stock < 3000 }; })
     .sort((a, b) => a.category.localeCompare(b.category) || a.spec.localeCompare(b.spec));
 }
 
