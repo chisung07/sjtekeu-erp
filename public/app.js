@@ -273,7 +273,7 @@ book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 
 };
 function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
-  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['sec','설정'],['master','book','기준정보']];
+  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['ncr','wrench','부적합품 관리'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.low).length;
   const wait=(typeof workOrders!=='undefined'?workOrders:[]).filter(o=>(o['상태']||'대기')==='대기').length;
   return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
@@ -385,6 +385,7 @@ async function render(keep){
     else if(state.page==='insp'){ html=await inspectionPage(); }
     else if(state.page==='wo'){ html=await workOrderPage(); }
     else if(state.page==='raji'){ html=await rajiPage(); }
+    else if(state.page==='ncr'){ html=await ncrPage(); }
     else if(state.page==='master'){ html=masterPage(); }
   }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
   if(keep&&state.page!==pageAtStart) return;
@@ -536,6 +537,56 @@ window.submitAdjust=(e,category,spec)=>{ e.preventDefault(); const b=formData(e.
   closeModal(); render();
   optimisticSave(()=>api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,spec,adjust}),keepCache:true}),null,['/api/inventory']);
   return false; };
+let ncrRows=[], ncrPhotos=[];
+async function ncrPage(){
+  const d=await api('/api/ncr'); ncrRows=d.rows||[];
+  const open=ncrRows.filter(x=>x.status!=='처리 완료').length;
+  const badge=s=>s==='처리 완료'?'<span class="badge">처리 완료</span>':s==='처리 중'?'<span class="badge st-hold">처리 중</span>':'<span class="badge" style="background:#fff1f1;color:#e03131">접수</span>';
+  return `<h2>부적합품 관리 ${open?`<span class="neg-badge">미처리 ${open}건</span>`:''}</h2>
+  <div class="toolbar"><button class="primary" onclick="openNcrForm()">+ 부적합 등록</button></div>
+  <div class="card table-wrap"><table><thead><tr><th>발견일</th><th>품목 · 규격</th><th>Lot</th><th>수량</th><th>부적합 내용</th><th>사진</th><th>처리</th><th>상태</th><th>관리</th></tr></thead><tbody>
+  ${ncrRows.map(x=>`<tr><td>${esc(String(x.date).slice(5))}</td><td><b>${esc(x.product)}</b> ${esc(x.spec)}</td><td>${esc(x.lot)}</td><td>${esc(x.qty)}</td><td>${esc(x.detail)}</td><td>${(x.photos||[]).map((p,i)=>`<a href="#" onclick="viewNcrPhoto('${x.id}',${i});return false">사진${i+1}</a>`).join(' ')}</td><td>${esc(x.action||'-')}</td><td>${badge(x.status)}</td><td><span class="row-btns"><button onclick="openNcrForm('${x.id}')">수정</button><button class="danger" onclick="deleteNcr('${x.id}')">삭제</button></span></td></tr>`).join('')||'<tr><td colspan="9">등록된 부적합품이 없습니다.</td></tr>'}
+  </tbody></table></div>`;
+}
+window.viewNcrPhoto=(id,i)=>{ const x=ncrRows.find(r=>r.id===id); if(!x||!x.photos[i])return;
+  openModal(`<h3>사진${i+1}</h3><img src="${x.photos[i]}" style="max-width:100%;border-radius:8px"><p><button type="button" onclick="closeModal()">닫기</button></p>`); };
+window.openNcrForm=id=>{
+  const x=ncrRows.find(r=>r.id===id)||{}; ncrPhotos=[...(x.photos||[])];
+  openModal(`<h3>${id?'부적합 수정':'부적합 등록'}</h3>
+  <form onsubmit="return submitNcr(event,'${id||''}')">
+  <label>발견일</label><input type="date" name="date" value="${esc(x.date||today())}">
+  <label>거래처</label><input name="customer" value="${esc(x.customer||'')}">
+  <label>품목</label><input name="product" value="${esc(x.product||'')}">
+  <label>규격</label><input name="spec" value="${esc(x.spec||'')}">
+  <label>Lot</label><input name="lot" value="${esc(x.lot||'')}">
+  <label>수량</label><input name="qty" value="${esc(x.qty||'')}" placeholder="예: 300M">
+  <label>부적합 내용</label><input name="detail" value="${esc(x.detail||'')}">
+  <label>사진 첨부 (최대 5장)</label><input type="file" accept="image/*" multiple onchange="addNcrPhotos(this)">
+  <p id="ncr-photo-names" style="color:#1971c2;font-weight:700">${ncrPhotos.map((p,i)=>'사진'+(i+1)).join(' ')}</p>
+  <label>처리 방법</label><select name="action">${['','재작업','수정','폐기','반품','클레임'].map(v=>`<option ${x.action===v?'selected':''}>${v}</option>`).join('')}</select>
+  <label>상태</label><select name="status">${['접수','처리 중','처리 완료'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select>
+  <label>담당자</label><input name="manager" value="${esc(x.manager||'')}">
+  <button class="primary" type="submit">저장</button> <button type="button" onclick="closeModal()">취소</button></form>`);
+};
+window.addNcrPhotos=input=>{
+  [...input.files].slice(0,5-ncrPhotos.length).forEach(file=>{
+    const img=new Image(); img.onload=()=>{
+      const scale=Math.min(1,1600/Math.max(img.width,img.height));
+      const c=document.createElement('canvas'); c.width=Math.round(img.width*scale); c.height=Math.round(img.height*scale);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      ncrPhotos.push(c.toDataURL('image/jpeg',0.8));
+      const el=document.querySelector('#ncr-photo-names'); if(el) el.textContent=ncrPhotos.map((p,i)=>'사진'+(i+1)).join(' ');
+      URL.revokeObjectURL(img.src);
+    }; img.src=URL.createObjectURL(file);
+  });
+};
+window.submitNcr=(e,id)=>{ e.preventDefault(); const b=formData(e.target);
+  api('/api/ncr',{method:id?'PUT':'POST',body:JSON.stringify({...b,id:id||undefined,photos:ncrPhotos})})
+    .then(()=>{ closeModal(); render(); }).catch(err=>alert(err.message));
+  return false; };
+window.deleteNcr=id=>{ if(!confirm('이 부적합 기록을 삭제할까요?'))return;
+  api('/api/ncr',{method:'DELETE',body:JSON.stringify({id})}).then(()=>render()).catch(err=>alert(err.message)); };
+
 async function inspectionPage(){
   const d=await api('/api/inspection'); d.rows=[...(d.rows||[])].sort((a,b)=>String(b['날짜']).localeCompare(String(a['날짜']))||((a._sheetRow||0)-(b._sheetRow||0)));
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
