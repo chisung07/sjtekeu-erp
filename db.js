@@ -715,7 +715,7 @@ async function handleDbApi(req, res) {
       const ds = req.query.type === 'out' ? 'moveOut' : 'moveIn';
       const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : '';
       const text = String(req.query.q || '').trim();
-      const rows = (text ? await searchRecords(ds, text) : month ? await listRecordsMonth(ds, month) : await listRecords(ds, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub).filter(r => r['날짜'])
+      const rows = (text ? await searchRecords(ds, text) : month ? await listRecordsMonth(ds, month) : await listRecords(ds, Math.min(2000, Math.max(10, Number(req.query.limit) || 2000)))).map(pub).filter(r => r['날짜'] && (!month || String(r['날짜']).startsWith(month)))
         .sort((a, c) => String(c['날짜']).localeCompare(String(a['날짜'])) || c._sheetRow - a._sheetRow);
       return send(200, { ok: true, type: req.query.type || 'in', rows });
     }
