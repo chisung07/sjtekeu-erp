@@ -398,11 +398,11 @@ thead th{text-align:center}
 .seg button{border:0;background:transparent;padding:7px 16px;border-radius:9px;font-size:14px;cursor:pointer;color:var(--ink)}
 .seg button.active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600}
 @keyframes modalIn{from{opacity:0}to{opacity:1}}
-@keyframes boxIn{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}
-@keyframes pageIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes boxIn{from{opacity:0;transform:scale(.9) translateY(16px)}to{opacity:1;transform:none}}
+@keyframes pageIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 .modal{animation:modalIn .2s ease}
-.modal .box{animation:boxIn .22s cubic-bezier(.2,.9,.3,1.2)}
-.main{animation:pageIn .2s ease}
+.modal .box{animation:boxIn .35s cubic-bezier(.2,.9,.3,1.2)}
+.main{animation:pageIn .35s ease}
 button{transition:transform .12s ease,background .15s ease,box-shadow .2s ease}
 button:active{transform:scale(.97)}
 .seg button{transition:background .22s ease,box-shadow .22s ease,transform .12s ease}
