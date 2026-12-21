@@ -779,6 +779,23 @@ async function handleDbApi(req, res) {
       await updateRecord(row, data);
       return send(200, { ok: true, row: row.sheet_row });
     }
+    if (p === '/api/ncr' && method === 'GET') {
+      const items = (await getState('ncrItems').catch(() => null)) || [];
+      return send(200, { ok: true, rows: items });
+    }
+    if (p === '/api/ncr' && (method === 'POST' || method === 'PUT' || method === 'DELETE')) {
+      let items = (await getState('ncrItems').catch(() => null)) || [];
+      if (method === 'DELETE') {
+        items = items.filter(x => x.id !== b.id);
+      } else {
+        const photos = Array.isArray(b.photos) ? b.photos.slice(0, 5) : [];
+        const item = { id: b.id || ('ncr' + Date.now()), date: b.date || '', customer: b.customer || '', product: b.product || '', spec: b.spec || '', lot: b.lot || '', qty: b.qty || '', detail: b.detail || '', action: b.action || '', status: b.status || '접수', manager: b.manager || '', photos };
+        const i = items.findIndex(x => x.id === item.id);
+        if (i >= 0) items[i] = item; else items.unshift(item);
+      }
+      await setState('ncrItems', items);
+      return send(200, { ok: true, rows: items });
+    }
     if (p === '/api/workorders/new-badge' && method === 'GET') {
       const email = String((req.session && req.session.email) || '').toLowerCase();
       if (!email) return send(200, { ok: true, hasNew: false });
