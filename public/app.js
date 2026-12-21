@@ -444,7 +444,7 @@ async function dashboard(){
       return d<=soon.toISOString().slice(0,10)?`<span class="wo-soon">${label}</span>`:`<span>${label}</span>`; };
     const row=o=>{ const plan=num(o['계획수량']), prod=num(o['생산수량']);
       const pct=plan>0?Math.min(100,Math.round(prod/plan*100)):0;
-      return `<div class="wo-dash-line"><div class="wo-dash-top"><span><b>${esc(o['번호'])}</b>&nbsp;&nbsp;${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</span><span class="wo-dash-right">${woBadge(o)}${due(o)}</span></div>${o['상태']==='작업중'?`<div class="wo-dash-sub">${fmt(prod)} / ${fmt(plan)}M</div><div class="wo-bar"><i style="width:${pct}%"></i></div>`:''}</div>`; };
+      return `<div class="wo-dash-line"><div class="wo-dash-top"><span class="wo-dash-name"><b>${esc(o['번호'])}</b>&nbsp;&nbsp;${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</span>${o['상태']==='작업중'?`<span class="wo-bar"><i style="width:${pct}%"></i></span><span class="wo-dash-sub">${fmt(prod)} / ${fmt(plan)}M</span>`:''}<span class="wo-dash-right">${woBadge(o)}${due(o)}</span></div></div>`; };
     return `<div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">작업지시 현황</h3><a href="#" onclick="go('wo');return false;" class="dash-link" style="margin:0">작업지시 →</a></div>
     <div class="wo-summary"><span class="wo-c-wait">대기 ${cnt('대기')}</span><span class="wo-c-work">작업중 ${cnt('작업중')}</span><span class="wo-c-done">작업완료 ${cnt('작업완료')}</span><span class="wo-c-ship">출고완료 ${cnt('출고완료')}</span></div>
     ${list.length?`<div class="wo-dash-scroll">${list.map(row).join('')}</div>`:'<div class="dash-sub" style="margin-top:8px">진행 중인 작업지시가 없습니다.</div>'}
