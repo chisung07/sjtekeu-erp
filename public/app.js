@@ -274,7 +274,7 @@ book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 
 function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
   const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','출고성적서'],['raji','clip','라지성적서'],['sec','설정'],['master','book','기준정보']];
-  const low=invItems.filter(x=>x.stock<3000).length;
+  const low=invItems.filter(x=>x.low).length;
   const wait=(typeof workOrders!=='undefined'?workOrders:[]).filter(o=>(o['상태']||'대기')==='대기').length;
   return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
   ${items.map(([k,icon,v])=>k==='sec'?`<div class="side-section">${icon}</div>`:`<button${k==='wo'?' id="menu-wo"':''} class="${state.page===k?'active':''}" onclick="go('${k}')">${icon?sideIcon(icon):''}${v}${k==='wo'&&state.woNew?' <span class="side-ndot">N</span>':''}${k==='wo'&&wait?` <span class="side-badge side-wait">대기 ${wait}</span>`:''}${k==='inv'&&low?` <span class="side-badge">부족 ${low}</span>`:''}</button>`).join('')}
@@ -411,7 +411,7 @@ async function dashboard(){
     api('/api/production?machine=2&limit=500'),api('/api/production?machine=5&limit=500'),api('/api/production?machine=3&limit=500'),
     api('/api/inventory'),api('/api/movements?type=in'),api('/api/movements?type=out'),api('/api/inspection').then(d=>({rows:d.rows||[]})).catch(()=>({rows:[]})),api('/api/workorders').catch(()=>({rows:[]}))]);
   workOrders=wo.rows||[];
-  invItems=inv.items; const neg=inv.items.filter(x=>x.stock<3000);
+  invItems=inv.items; const neg=inv.items.filter(x=>x.low);
   const num=v=>Number(String(v??'').replace(/,/g,''))||0;
   const fmt=v=>num(v).toLocaleString('ko-KR');
   const machines=[['2','2호기',p2.rows],['5','5호기',p5.rows],['3','3호기',p3.rows]];
@@ -498,7 +498,7 @@ async function inventoryPage(){
   const d=await api('/api/inventory'); invItems=d.items;
   const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
   curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
-  curList={rows:d.items, rowHtml:x=>`<tr class="${x.stock<3000?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.stock<3000?'neg':''}"><b>${fmt(x.stock)}M</b>${x.stock<3000?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.outQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}"><b>${fmt(x.stock)}M</b>${x.low?' <span class="badge st-hold">재고 부족</span>':''}</td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
   const filter=state.invFilter||'전체';
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
@@ -531,8 +531,8 @@ window.submitAdjust=(e,category,spec)=>{ e.preventDefault(); const b=formData(e.
   const x=invItems.find(i=>i.category===category&&i.spec===spec);
   const target=b.target===''?0:Number(b.target)||0;
   const adjust=x?target-((Number(x.inQty)||0)-(Number(x.outQty)||0)):0;
-  if(x){ x.adjustQty=adjust; x.stock=target; x.low=x.stock<3000; x.negative=x.stock<0;
-    patchCache('/api/inventory',v=>{ v.items=invItems; v.lowCount=invItems.filter(i=>i.stock<3000).length; v.negativeCount=invItems.filter(i=>i.stock<0).length; }); }
+  if(x){ x.adjustQty=adjust; x.stock=target; x.low=['알루미늄','유리섬유','필름'].includes(x.category)&&x.stock<3000; x.negative=x.stock<0;
+    patchCache('/api/inventory',v=>{ v.items=invItems; v.lowCount=invItems.filter(i=>i.low).length; v.negativeCount=invItems.filter(i=>i.stock<0).length; }); }
   closeModal(); render();
   optimisticSave(()=>api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,spec,adjust}),keepCache:true}),null,['/api/inventory']);
   return false; };
