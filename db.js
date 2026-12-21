@@ -787,6 +787,23 @@ async function handleDbApi(req, res) {
       await updateRecord(row, data);
       return send(200, { ok: true, row: row.sheet_row });
     }
+    if (p === '/api/invoice-ocr' && method === 'POST') {
+      const key = process.env.GEMINI_API_KEY;
+      if (!key) return send(400, { ok: false, error: '송장 읽기 설정이 아직 없습니다.' });
+      const image = String(b.image || '').replace(/^data:image\/\w+;base64,/, '');
+      if (!image) return send(400, { ok: false, error: '사진이 없습니다.' });
+      const prompt = '이 송장·납품확인서 사진에서 입고 정보를 읽어 JSON만 출력하세요. 형식: {"거래처":"","날짜":"YYYY-MM-DD","rows":[{"품목":"","규격":"","수량":0,"단위":"M 또는 KG"}]}. 품목은 알루미늄, 유리섬유, 필름, 테이프, 기타 중 하나로 고르세요. 알루미늄 규격은 두께*폭 숫자만 쓰세요(예: 100*580). 같은 규격이 여러 줄이면 수량을 합치지 말고 줄마다 따로 쓰세요. 날짜가 없으면 빈 문자열로 두세요.';
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + key, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: image } }] }] })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return send(502, { ok: false, error: '송장을 읽지 못했습니다.' });
+      const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(x => x.text || '').join('') || '';
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) return send(502, { ok: false, error: '송장 내용을 찾지 못했습니다.' });
+      return send(200, { ok: true, data: JSON.parse(m[0]) });
+    }
     if (p === '/api/ncr' && method === 'GET') {
       const items = (await getState('ncrItems').catch(() => null)) || [];
       return send(200, { ok: true, rows: items });
