@@ -434,7 +434,9 @@ async function dashboard(){
   const woCard=(()=>{
     const cnt=st=>workOrders.filter(o=>(o['상태']||'대기')===st).length;
     const list=workOrders.filter(o=>(o['상태']||'대기')!=='출고완료')
-      .sort((a,b)=>{ const da=String(a['납품일자']||'').slice(0,10), db=String(b['납품일자']||'').slice(0,10);
+      .sort((a,b)=>{ const rank=o=>({'작업완료':0,'작업중':1,'대기':2}[o['상태']||'대기']??3);
+        if(rank(a)!==rank(b)) return rank(a)-rank(b);
+        const da=String(a['납품일자']||'').slice(0,10), db=String(b['납품일자']||'').slice(0,10);
         if(!da&&db) return -1; if(da&&!db) return 1;
         return da.localeCompare(db)||String(a['번호']||'').localeCompare(String(b['번호']||'')); });
     const due=o=>{ const d=String(o['납품일자']||'').slice(0,10); if(!d) return '<span>ASAP</span>';
@@ -446,7 +448,7 @@ async function dashboard(){
       const pct=plan>0?Math.min(100,Math.round(prod/plan*100)):0;
       return `<div class="wo-dash-line"><div class="wo-dash-top"><span class="wo-dash-name"><b>${esc(o['번호'])}</b>&nbsp;&nbsp;${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</span>${o['상태']==='작업중'?`<span class="wo-bar"><i style="width:${pct}%"></i></span><span class="wo-dash-sub">${fmt(prod)} / ${fmt(plan)}M</span>`:''}<span class="wo-dash-right">${woBadge(o)}${due(o)}</span></div></div>`; };
     return `<div class="dash-card" style="margin-top:16px"><div class="dash-row"><h3 class="dash-sec" style="margin:0">작업지시 현황</h3><a href="#" onclick="go('wo');return false;" class="dash-link" style="margin:0">작업지시 →</a></div>
-    <div class="wo-summary"><span class="wo-c-wait">대기 ${cnt('대기')}</span><span class="wo-c-work">작업중 ${cnt('작업중')}</span><span class="wo-c-done">작업완료 ${cnt('작업완료')}</span><span class="wo-c-ship">출고완료 ${cnt('출고완료')}</span></div>
+    <div class="wo-summary"><span class="wo-c-wait">대기 ${cnt('대기')}</span><span class="wo-c-work">작업중 ${cnt('작업중')}</span><span class="wo-c-done">작업완료 ${cnt('작업완료')}</span></div>
     ${list.length?`<div class="wo-dash-scroll">${list.map(row).join('')}</div>`:'<div class="dash-sub" style="margin-top:8px">진행 중인 작업지시가 없습니다.</div>'}
     </div>`;
   })();
@@ -1277,9 +1279,11 @@ window.printRaji=()=>{ document.body.classList.add('printing'); const st=documen
 
 init();
 
-window.downloadMoveExcel=type=>{
+window.downloadMoveExcel=async type=>{
   const label=type==='in'?'입고':'출고';
-  const rows=(curList&&curList.filtered)||(curList&&curList.rows)||[];
+  const q=(document.getElementById('search')||{}).value||'';
+  const d=await api(`/api/movements?type=${type}&limit=2000${state.month?'&month='+state.month:''}${q.trim()?'&q='+encodeURIComponent(q.trim()):''}`);
+  const rows=d.rows||[];
   if(!rows.length){ alert(label+' 데이터가 없습니다.'); return; }
   const cols=type==='out'?['작업지시번호','날짜','거래처','품목','규격','수량','비고']:['날짜','거래처','품목','규격','수량','비고'];
   const head=cols.map(c=>c==='작업지시번호'?'작업번호':c==='수량'?'수량(M)':c);
