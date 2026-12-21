@@ -440,17 +440,22 @@ async function bomSumsFromProduction() {
   return sums;
 }
 async function inventoryItems() {
-  const [invRes, sums] = await Promise.all([
-    q(`SELECT * FROM inventory_items WHERE dataset='inventory' AND deleted_at IS NULL ORDER BY sheet_row, id`),
-    bomSumsFromProduction()]);
-  const rows = invRes.rows;
-  return rows.map(r => {
-    const x = { ...r.data, _id: r.id, _sheetRow: r.sheet_row };
-    x.bomQty = sums[x.category + '|' + x.spec] || 0;
-    x.stock = numVal(x.sheetStock) - x.bomQty;
-    x.negative = x.stock < 0; x.low = x.stock < 3000;
-    return x;
-  });
+  // 재고 기준값은 0으로 두고 현재 입고-출고만 반영한다.
+  const r = await q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL`);
+  const map = new Map();
+  for (const row of r.rows) {
+    const category = String(row.data['품목'] || '').trim();
+    const spec = String(row.data['규격'] || '').trim();
+    if (!category || !spec) continue;
+    const key = category + '|' + spec;
+    if (!map.has(key)) map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 });
+    const x = map.get(key);
+    if (row.dataset === 'moveIn') x.inQty += numVal(row.data['수량']);
+    else x.outQty += numVal(row.data['수량']);
+  }
+  return [...map.values()]
+    .map(x => ({ ...x, stock: x.inQty - x.outQty, negative: x.inQty - x.outQty < 0, low: x.inQty - x.outQty < 3000 }))
+    .sort((a, b) => a.category.localeCompare(b.category) || a.spec.localeCompare(b.spec));
 }
 
 // ---- DB API (server.js가 DB 모드일 때만 호출) ----
