@@ -390,6 +390,7 @@ async function render(keep){
   }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
   if(keep&&state.page!==pageAtStart) return;
   app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main">${html}</main></div>`;
+  const segBtn=document.querySelector('.seg button.active'), segInd=document.querySelector('.seg-ind'); if(segBtn&&segInd){ segInd.style.transition='none'; segInd.style.left=segBtn.offsetLeft+'px'; segInd.style.width=segBtn.offsetWidth+'px'; requestAnimationFrame(()=>segInd.style.transition=''); }
   if(keep){ window.scrollTo(0,scrollY); const main=$('#main'); if(main) main.scrollTop=mainScroll; }
 }
 // 다른 직원이 입력한 내용도 오래된 화면으로 보이지 않게, 입력 중이 아닐 때만 30초마다 조용히 새로 불러온다.
@@ -993,7 +994,7 @@ async function workOrderPage(){
   curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns">${['작업완료','출고완료'].includes(o['상태'])?'':`<button onclick="event.stopPropagation();completeWo(${o._sheetRow},'${o._id||''}')">완료</button>`}<button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}','${o._id||''}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
-  <span class="seg">${['전체','대기','작업중','작업완료','출고완료'].map(f=>`<button class="${filter===f?'active':''}" onclick="state.woFilter='${f}';render()">${f}</button>`).join('')}</span>
+  <span class="seg"><i class="seg-ind"></i>${['전체','대기','작업중','작업완료','출고완료'].map(f=>`<button class="${filter===f?'active':''}" onclick="segPick(this,'${f}')">${f}</button>`).join('')}</span>
   ${searchBox('검색: 번호, 거래처, 제품, 규격 등')}</div>
   <p style="color:#667085">작업지시를 누르면 호기를 골라 생산 입력을 시작합니다.</p>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
@@ -1454,3 +1455,5 @@ window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return;
   optimisticSave(()=>api('/api/recipes/'+row,{method:'DELETE',keepCache:true}),
     async()=>{ const rec=await api('/api/recipes'); recipes=rec.rows||[]; render(); },['/api/recipes']); };
 window.addRecipe=item=>openRecipeForm(0,item);
+
+window.segPick=(btn,f)=>{ const seg=btn.parentElement, ind=seg.querySelector('.seg-ind'); ind.style.left=btn.offsetLeft+'px'; ind.style.width=btn.offsetWidth+'px'; seg.querySelectorAll('button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.woFilter=f; setTimeout(render,300); };
