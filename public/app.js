@@ -491,7 +491,7 @@ async function movementsPage(type){
   const label=type==='in'?'입고':'출고';
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, endpoint:`/api/movements?type=${type}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}">${type==='out'?`<td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>`:''}<td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${numFmt(r['수량'])}</td><td>${esc(r['비고'])}</td><td><span class="row-btns"><button onclick="openMoveForm('${type}',${r._sheetRow})">수정</button><button onclick="copyMove('${type}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/movements/${type}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${type==='in'?`<label class="primary" style="cursor:pointer;padding:8px 14px;border-radius:8px">송장 사진<input type="file" accept="image/*" style="display:none" onchange="readInvoice(this)"></label>`:''}${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}<button onclick="downloadMoveExcel('${type}')">엑셀 다운로드</button></div>
+  return `<h2>${label}</h2><div class="toolbar"><button class="primary" onclick="openMoveForm('${type}')">+ ${label} 입력</button>${type==='in'?`<label class="primary" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;align-self:stretch;padding:0 12px;min-width:110px;border-radius:8px;background:transparent;color:#1971c2;border:1px solid #d0d7de" title="송장 사진"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="14" r="3.5"/></svg><input type="file" accept="image/*" style="display:none" onchange="readInvoice(this)"></label>`:''}${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}<button onclick="downloadMoveExcel('${type}')">엑셀 다운로드</button></div>
   <div class="card table-wrap"><table><thead><tr>${type==='out'?'<th>작업번호</th>':''}<th>날짜</th><th>거래처</th><th>품목</th><th>규격</th><th>수량(M)</th><th>비고</th><th>수정</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
@@ -843,8 +843,8 @@ window.readInvoice=input=>{
       <label>거래처</label><input id="inv-customer" value="${esc(d['거래처']||'')}">
       <label>날짜</label><input type="date" id="inv-date" value="${esc(d['날짜']||today())}">
       ${rows.map((x,i)=>`<div style="display:flex;gap:6px;margin:6px 0">
-        <input id="inv-item-${i}" value="${esc(x['품목']||'')}" style="flex:1">
-        <input id="inv-spec-${i}" value="${esc(x['규격']||'')}" style="flex:1">
+        <input id="inv-item-${i}" value="${esc(x['품목']||'')}" style="flex:1;min-width:90px">
+        <input id="inv-spec-${i}" value="${esc(x['규격']||'')}" style="flex:1;min-width:90px">
         <input id="inv-qty-${i}" type="number" step="any" value="${esc(x['수량']||'')}" style="width:90px">
         <select id="inv-unit-${i}"><option ${x['단위']!=='KG'?'selected':''}>M</option><option ${x['단위']==='KG'?'selected':''}>KG</option></select>
       </div>`).join('')||'<p>읽은 항목이 없습니다.</p>'}
