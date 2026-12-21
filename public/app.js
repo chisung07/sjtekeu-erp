@@ -836,10 +836,15 @@ window.openMoveForm=(t,row,copy)=>{
   ${t==='out'?woSelectHtml(r['작업지시번호'],'out'):''}
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', lists['거래처']||[], '거래처', r['거래처'])}${dl('품목', itemOpts, '품목', r['품목'])}${dl('규격', specOpts, '규격', r['규격'])}
-  <label>수량(M)</label><input type="number" name="수량" value="${esc(r['수량'])}" required><label>비고</label><input name="비고" value="${esc(r['비고'])}">
+  ${t==='in'?`<div id="kg-unit" style="display:none"><label>수량 단위</label><div style="display:flex;gap:6px"><button type="button" id="unit-m" onclick="setMoveUnit('M')">M</button><button type="button" id="unit-kg" onclick="setMoveUnit('KG')">KG</button></div><input type="hidden" name="단위" value="M"></div>`:''}
+  <label id="qty-label">수량(M)</label><input type="number" step="any" name="수량" value="${esc(r['수량'])}" required oninput="updateKgPreview()">
+  ${t==='in'?'<p id="kg-preview" style="color:#667085"></p>':''}
+  <label>비고</label><input name="비고" value="${esc(r['비고'])}">
   <button class="primary" type="submit">${edit?'수정 저장':'저장'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
   const form=document.querySelector('#move-form');
   const itemInput=form.querySelector('[name="품목"]');
+  if(t==='in'){ const syncUnit=()=>{ const el=form.querySelector('#kg-unit'); if(el) el.style.display=itemInput.value.trim()==='알루미늄'?'':'none'; if(itemInput.value.trim()!=='알루미늄') setMoveUnit('M'); updateKgPreview(); };
+    itemInput.addEventListener('input',syncUnit); form.querySelector('[name="규격"]').addEventListener('input',updateKgPreview); itemInput.addEventListener('change',syncUnit); syncUnit(); }
   itemInput.addEventListener('change',()=>{
     const specs=(cat.specs&&cat.specs[itemInput.value.trim()])||[];
     setComboOptions(form.querySelector('[name="규격"]'), specs);
@@ -854,7 +859,31 @@ window.openMoveForm=(t,row,copy)=>{
     form.querySelector('[name="수량"]').value=o['계획수량']||'';
   });
 };
+window.setMoveUnit=u=>{ const f=document.querySelector('#move-form'); if(!f)return;
+  f.querySelector('[name="단위"]').value=u;
+  f.querySelector('#qty-label').textContent='수량('+u+')';
+  f.querySelector('#unit-m').className=u==='M'?'primary':'';
+  f.querySelector('#unit-kg').className=u==='KG'?'primary':'';
+  updateKgPreview(); };
+window.kgToM=(kg,spec)=>{ const m=String(spec||'').match(/([\d.]+)\s*\*\s*([\d.]+)/); if(!m)return 0;
+  const raw=Number(kg)/2.71/Number(m[2])/Number(m[1])*1000000;
+  return {raw:Math.floor(raw), saved:Math.floor(raw/1000)*1000}; };
+window.updateKgPreview=()=>{ const f=document.querySelector('#move-form'); if(!f)return;
+  const p=f.querySelector('#kg-preview'); if(!p)return;
+  if(f.querySelector('[name="단위"]')?.value!=='KG'){ p.textContent=''; return; }
+  const kg=f.querySelector('[name="수량"]').value, spec=f.querySelector('[name="규격"]').value;
+  const r=kgToM(kg,spec);
+  p.textContent=r.raw?`환산 ${r.raw.toLocaleString('ko-KR')}M → 저장 수량 ${r.saved.toLocaleString('ko-KR')}M (1,000M 단위 내림)`:'규격을 두께*폭으로 입력하면 환산됩니다.'; };
+
 window.submitMove=(e,t,row)=>{ e.preventDefault(); const b={type:t, ...formData(e.target)};
+  if(t==='in'&&b['품목']==='알루미늄'&&b['단위']==='KG'){
+    const r=kgToM(b['수량'],b['규격']);
+    if(!r.raw){ alert('규격을 두께*폭으로 입력해 주세요.'); return false; }
+    const note=`${b['수량']}kg / 환산 ${r.raw.toLocaleString('ko-KR')}M`;
+    b['비고']=b['비고']?b['비고']+' '+note:note;
+    b['수량']=String(r.saved);
+  }
+  delete b['단위'];
   const sortRows=rows=>rows.sort((a,c)=>String(c['날짜']).localeCompare(String(a['날짜']))||c._sheetRow-a._sheetRow);
   patchCachePrefix(`/api/movements?type=${t}`,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
