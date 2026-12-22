@@ -405,3 +405,9 @@ thead th{text-align:center}
 .wo-bar{justify-self:stretch;width:180px}
 .wo-dash-top{grid-template-columns:340px minmax(0,1fr) 120px 150px}
 .wo-bar{width:auto}
+
+.raji-top{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.raji-top .raji-row{padding:5px 4px;font-size:13px;gap:8px}
+.raji-list{max-height:108px}
+.raji-sec{margin:6px 0 4px}
+@media(max-width:1000px){.raji-top{grid-template-columns:1fr}}
