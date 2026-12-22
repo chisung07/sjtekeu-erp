@@ -454,3 +454,6 @@ thead th{text-align:center}
 .raji-ship{font-size:14px}
 .dash-scroll{max-height:214px;overflow-y:auto}
 .dash-scroll .dash-table{margin-top:0}
+.dash-grid3,.dash-grid2>*{min-width:0}
+.dash-card{min-width:0;overflow:hidden}
+.dash-table{table-layout:fixed}
