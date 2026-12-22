@@ -457,3 +457,4 @@ thead th{text-align:center}
 .dash-grid3,.dash-grid2>*{min-width:0}
 .dash-card{min-width:0;overflow:hidden}
 .dash-table{table-layout:fixed}
+.warn{height:auto;align-self:start}
