@@ -793,7 +793,7 @@ async function handleDbApi(req, res) {
       if (!key) return send(400, { ok: false, error: '송장 읽기 설정이 아직 없습니다.' });
       const image = String(b.image || '').replace(/^data:image\/\w+;base64,/, '');
       if (!image) return send(400, { ok: false, error: '사진이 없습니다.' });
-      const prompt = '이 송장·납품확인서 사진에서 입고 정보를 읽어 JSON만 출력하세요. 형식: {"거래처":"","날짜":"YYYY-MM-DD","rows":[{"품목":"","규격":"","수량":0,"단위":"M 또는 KG"}]}. 품목은 알루미늄, 유리섬유, 필름, 테이프, 기타 중 하나로 고르세요. 알루미늄 규격은 두께*폭 숫자만 쓰세요(예: 100*580). 같은 규격이 여러 줄이면 수량을 합치지 말고 줄마다 따로 쓰세요. 날짜가 없으면 빈 문자열로 두세요. 손글씨 숫자는 획을 carefully 보고 7과 2, 1과 7을 구분하세요.';
+      const kind=b.kind==='order'; const prompt = kind ? '이 발주서 사진에서 작업지시 정보를 읽어 JSON만 출력하세요. 형식: {"거래처":"","rows":[{"제품":"","규격":"","계획수량":0,"납품일자":"YYYY-MM-DD","비고":""}]}. 거래처는 발주한 회사명입니다. 제품은 품명 그대로, 규격은 치수 그대로 쓰세요. 수량은 숫자만 쓰세요. 납품일자가 없으면 빈 문자열로 두세요.' : '이 송장·납품확인서 사진에서 입고 정보를 읽어 JSON만 출력하세요. 형식: {"거래처":"","날짜":"YYYY-MM-DD","rows":[{"품목":"","규격":"","수량":0,"단위":"M 또는 KG"}]}. 품목은 알루미늄, 유리섬유, 필름, 테이프, 기타 중 하나로 고르세요. 알루미늄 규격은 두께*폭 숫자만 쓰세요(예: 100*580). 같은 규격이 여러 줄이면 수량을 합치지 말고 줄마다 따로 쓰세요. 날짜가 없으면 빈 문자열로 두세요. 손글씨 숫자는 획을 carefully 보고 7과 2, 1과 7을 구분하세요.';
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=' + key, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: image } }] }] })
