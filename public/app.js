@@ -617,7 +617,7 @@ window.openInspForm=row=>{
   ${dl('설비',lists['설비']||['2호기','3호기','5호기'],'설비',r['설비'])}
   <label>점검항목</label><input name="점검항목" value="${esc(r['점검항목'])}" placeholder="예: 테프론 교체" required>
   <label>상태</label><select name="상태">${statuses.map(s=>`<option ${r['상태']===s?'selected':''}>${s}</option>`).join('')}</select>
-  ${t==='out'?`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="자재판매" ${String(r['비고']||'').includes('[자재판매]')?'checked':''}> 자재 판매 (재고에서 차감)</label>`:''}<label>비고</label><input name="비고" value="${esc(String(r['비고']||'').replace('[자재판매] ',''))}">
+  ${t==='out'?`<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" style="width:18px;height:18px;flex:none;margin:0" name="자재판매" ${String(r['비고']||'').includes('[자재판매]')?'checked':''}> 자재 판매 (재고에서 차감)</label>`:''}<label>비고</label><input name="비고" value="${esc(String(r['비고']||'').replace('[자재판매] ',''))}">
   <button class="primary" type="submit">${edit?'수정 저장':'저장 (맨 위에 추가)'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.submitInsp=(e,row)=>{ e.preventDefault(); const b=formData(e.target);
@@ -891,7 +891,7 @@ window.openMoveForm=(t,row,copy)=>{
   ${t==='in'?`<div id="kg-unit" style="display:none"><label>수량 단위</label><div style="display:flex;gap:6px"><button type="button" id="unit-m" onclick="setMoveUnit('M')">M</button><button type="button" id="unit-kg" onclick="setMoveUnit('KG')">KG</button></div><input type="hidden" name="단위" value="M"></div>`:''}
   <label id="qty-label">수량(M)</label><input type="number" step="any" name="수량" value="${esc(r['수량'])}" required oninput="updateKgPreview()">
   ${t==='in'?'<p id="kg-preview" style="color:#667085"></p>':''}
-  ${t==='out'?`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="자재판매" ${String(r['비고']||'').includes('[자재판매]')?'checked':''}> 자재 판매 (재고에서 차감)</label>`:''}<label>비고</label><input name="비고" value="${esc(String(r['비고']||'').replace('[자재판매] ',''))}">
+  ${t==='out'?`<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" style="width:18px;height:18px;flex:none;margin:0" name="자재판매" ${String(r['비고']||'').includes('[자재판매]')?'checked':''}> 자재 판매 (재고에서 차감)</label>`:''}<label>비고</label><input name="비고" value="${esc(String(r['비고']||'').replace('[자재판매] ',''))}">
   <button class="primary" type="submit">${edit?'수정 저장':'저장'}</button> <button type="button" onclick="closeModal()">취소</button></form>`);
   const form=document.querySelector('#move-form');
   const itemInput=form.querySelector('[name="품목"]');
