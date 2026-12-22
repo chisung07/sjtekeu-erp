@@ -424,3 +424,4 @@ thead th{text-align:center}
 #raji-saved-list{max-height:90px}
 .raji-top .raji-list{max-height:none}
 .raji-top .raji-list{max-height:190px;overflow-y:auto}
+.raji-top .raji-box{max-height:190px;overflow-y:auto}
