@@ -446,3 +446,7 @@ thead th{text-align:center}
 .tabs button.active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600}
 .tabs{position:relative}.tabs button{position:relative;z-index:1}.tabs button.active{background:transparent;box-shadow:none}
 .tabs button.active{color:var(--ink)}
+.toolbar{align-items:center}
+.toolbar .tabs{margin:0}
+.toolbar .tabs button,.toolbar button.primary{height:40px}
+.toolbar input,.toolbar select{height:40px;box-sizing:border-box}
