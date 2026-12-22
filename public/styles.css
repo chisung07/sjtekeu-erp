@@ -418,3 +418,7 @@ thead th{text-align:center}
 .raji-checks{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
 #raji-saved-list{max-height:72px}
 .raji-box .raji-row{display:grid;grid-template-columns:1fr auto auto 110px auto;gap:8px}
+.raji-ship{display:flex;flex-wrap:nowrap;gap:6px;font-size:12px}
+.raji-check-label{display:none}
+.raji-list{max-height:120px}
+#raji-saved-list{max-height:90px}
