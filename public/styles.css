@@ -452,3 +452,5 @@ thead th{text-align:center}
 .toolbar input,.toolbar select{height:40px;box-sizing:border-box}
 .chip[draggable=true]{cursor:grab}
 .raji-ship{font-size:14px}
+.dash-scroll{max-height:214px;overflow-y:auto}
+.dash-scroll .dash-table{margin-top:0}
