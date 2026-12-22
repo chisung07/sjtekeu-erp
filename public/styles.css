@@ -382,7 +382,7 @@ thead th{text-align:center}
 .wo-dash-line:last-child{border-bottom:0}
 .wo-dash-top{display:grid;grid-template-columns:minmax(0,1fr) 180px 110px auto;gap:8px;align-items:center}
 .wo-dash-right{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
-.wo-dash-name{white-space:nowrap}.wo-dash-sub{color:var(--muted);font-size:12px;white-space:nowrap}
+.wo-dash-name{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}.wo-dash-sub{color:var(--muted);font-size:12px;white-space:nowrap}
 .wo-bar{width:180px;flex:none;height:5px;border-radius:999px;background:rgba(128,128,128,.22);overflow:hidden}
 .wo-bar i{display:block;height:100%;background:#2b8a3e;border-radius:999px}
 .wo-late{color:#e03131;font-weight:800}.wo-soon{color:#e8590c;font-weight:800}
