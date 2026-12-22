@@ -432,3 +432,5 @@ thead th{text-align:center}
 .raji-sec-row{min-height:34px;align-items:center}
 .raji-top .raji-sec{margin:0 0 6px;min-height:34px}
 .raji-top .raji-sec-row{margin:0 0 6px}
+.raji-top .raji-sec,.raji-top .raji-sec-row{height:36px;margin:0 0 8px}
+.raji-top{margin-bottom:18px}
