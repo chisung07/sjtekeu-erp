@@ -434,3 +434,4 @@ thead th{text-align:center}
 .raji-top .raji-sec-row{margin:0 0 6px}
 .raji-top .raji-sec,.raji-top .raji-sec-row{height:36px;margin:0 0 8px}
 .raji-top{margin-bottom:18px}
+@media(max-width:1200px){.raji-top{grid-template-columns:1fr}.raji-top .raji-box .raji-row{grid-template-columns:minmax(120px,1fr) 105px 135px 85px 52px}.raji-ship{overflow-x:auto}}
