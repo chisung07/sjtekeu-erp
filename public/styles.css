@@ -450,3 +450,4 @@ thead th{text-align:center}
 .toolbar .tabs{margin:0}
 .toolbar .tabs button,.toolbar button.primary{height:40px}
 .toolbar input,.toolbar select{height:40px;box-sizing:border-box}
+.chip[draggable=true]{cursor:grab}
