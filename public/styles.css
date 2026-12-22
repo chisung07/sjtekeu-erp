@@ -400,3 +400,6 @@ thead th{text-align:center}
 
 .seg-ind{position:absolute;top:3px;bottom:3px;background:#fff;border-radius:9px;box-shadow:0 1px 4px rgba(0,0,0,.14);transition:left .3s cubic-bezier(.2,.9,.3,1.1),width .3s cubic-bezier(.2,.9,.3,1.1)}
 .seg button.active{background:transparent;box-shadow:none}
+.wo-dash-top{grid-template-columns:minmax(0,1fr) 180px 120px 150px}
+.wo-dash-right{justify-self:end}
+.wo-bar{justify-self:stretch;width:180px}
