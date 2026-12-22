@@ -435,3 +435,8 @@ thead th{text-align:center}
 .raji-top .raji-sec,.raji-top .raji-sec-row{height:36px;margin:0 0 8px}
 .raji-top{margin-bottom:18px}
 @media(max-width:1200px){.raji-top{grid-template-columns:1fr}.raji-top .raji-box .raji-row{grid-template-columns:minmax(120px,1fr) 105px 135px 85px 52px}.raji-ship{overflow-x:auto}}
+/* 태블릿 가로(1200px 초과 포함): 좌우 배치는 유지하고 열이 컨테이너를 넘지 않게 축소 */
+@media(max-width:1400px){.raji-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.raji-top>*{min-width:0}.raji-top .raji-box .raji-row{grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) minmax(0,1.1fr) 82px 52px}.raji-top .raji-box .raji-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.raji-ship{padding:10px 12px;overflow:hidden}.raji-ship .raji-date{width:70px;flex:none}.raji-ship .raji-spec{width:auto;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.raji-ship .raji-qty{width:56px;flex:none}.raji-ship .badge,.raji-ship .raji-checks{flex:none}}
+@media(max-width:1024px){.raji-top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1400px){.raji-top{grid-template-columns:1fr 1fr}.raji-top .raji-box .raji-row{grid-template-columns:minmax(0,1fr) 100px 130px 80px 48px;font-size:12px}.raji-ship{font-size:12px}.raji-ship .raji-spec{width:130px}}
+@media(max-width:900px){.raji-top{grid-template-columns:1fr}}
