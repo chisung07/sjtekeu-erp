@@ -403,3 +403,5 @@ thead th{text-align:center}
 .wo-dash-top{grid-template-columns:minmax(0,1fr) 180px 120px 150px}
 .wo-dash-right{justify-self:end}
 .wo-bar{justify-self:stretch;width:180px}
+.wo-dash-top{grid-template-columns:340px minmax(0,1fr) 120px 150px}
+.wo-bar{width:auto}
