@@ -521,6 +521,7 @@ async function handleDbApi(req, res) {
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
     }
+    if (p === '/api/lists' && method === 'PUT') { if (!LIST_NAMES.includes(b.category) || !Array.isArray(b.values)) return send(400,{ok:false,error:'순서 정보가 없습니다.'}); const doc=await getDoc('master_lists','lists','lists'); const lists=doc?doc.data.lists:{}; const cur=lists[b.category]||[]; if (b.values.length!==cur.length || b.values.some(v=>!cur.includes(v))) return send(400,{ok:false,error:'항목이 달라졌습니다.'}); lists[b.category]=b.values; await putDoc('master_lists','lists','lists',{lists},'입력목록'); return send(200,{ok:true}); }
     if (p === '/api/lists' && (method === 'POST' || method === 'DELETE')) {
       if (!LIST_NAMES.includes(b.category) || !String(b.value || '').trim()) return send(400, { ok: false, error: '구분과 항목을 입력하세요.' });
       const doc = await getDoc('master_lists', 'lists', 'lists');
