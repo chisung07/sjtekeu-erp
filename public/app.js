@@ -430,7 +430,7 @@ async function dashboard(){
     const todayRows=rows.filter(r=>(r['날짜']||'').slice(0,10)===base);
     const monthQty=rows.filter(r=>(r['날짜']||'').slice(0,7)===month).reduce((a,r)=>a+num(r['수량']),0);
     return `<div class="dash-card"><div class="dash-row"><span class="dash-label">${label==='입고'?'↓':'↑'} 오늘 ${label}</span></div>
-      ${todayRows.length?`<div class="dash-scroll"><table class="dash-table"><tr><th>거래처</th><th>품목</th><th>규격</th><th>수량</th></tr>${todayRows.map(r=>`<tr><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${fmt(r['수량'])}M</td></tr>`).join('')}</table>`:`<div class="dash-sub" style="margin:14px 0">${label} 기록이 없습니다.</div>`}
+      ${todayRows.length?`<div class="dash-scroll"><table class="dash-table"><tr><th>거래처</th><th>품목</th><th>규격</th><th>수량</th></tr>${todayRows.map(r=>`<tr><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td><td>${fmt(r['수량'])}M</td></tr>`).join('')}</table></div>`:`<div class="dash-sub" style="margin:14px 0">${label} 기록이 없습니다.</div>`}
       <a href="#" onclick="go('${page}');return false;" class="dash-link">${label} 등록·조회 →</a></div>`;
   };
   const woCard=(()=>{
