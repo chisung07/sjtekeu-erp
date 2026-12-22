@@ -1122,7 +1122,7 @@ function rajiTodayGroups(){
 function rajiOpenOrders(){
   const rank={'작업완료':0,'작업중':1,'대기':2,'보류':3};
   return (rajiData.orders||[]).filter(o=>o['상태']!=='출고완료')
-    .sort((a,b)=>((rank[a['상태']]??4)-(rank[b['상태']]??4))||String(b['등록일']||'').localeCompare(String(a['등록일']||'')));
+    .sort((a,b)=>String(a['납품일자']||'9999-99-99').localeCompare(String(b['납품일자']||'9999-99-99'))||String(a['번호']||'').localeCompare(String(b['번호']||'')));
 }
 function rajiRecordView(r){
   // 작성된 성적서의 생산량·상태는 저장 당시 값이 아니라 작업지시 현재 값으로 보여준다.
