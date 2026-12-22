@@ -411,3 +411,10 @@ thead th{text-align:center}
 .raji-list{max-height:108px}
 .raji-sec{margin:6px 0 4px}
 @media(max-width:1000px){.raji-top{grid-template-columns:1fr}}
+
+.raji-month-wrap{display:inline-flex;gap:6px;align-items:center}
+.raji-month-wrap input,.raji-month-wrap button{height:34px}
+.raji-ship{display:grid;grid-template-columns:84px 1fr 76px auto;gap:8px;align-items:center}
+.raji-checks{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+#raji-saved-list{max-height:72px}
+.raji-box .raji-row{display:grid;grid-template-columns:1fr auto auto 110px auto;gap:8px}
