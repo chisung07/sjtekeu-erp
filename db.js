@@ -275,7 +275,7 @@ async function putDoc(table, dataset, id, data, tab, sheetRow = 2) {
   return r.rows[0];
 }
 // 입고 저장 때 목록에 없는 거래처·품목·규격이면 기준정보에 자동 등록한다.
-async function registerInboundMaster(data) {
+async function registerInboundMaster(data, ds='moveIn') {
   const added = [];
   const client = String(data['거래처'] || '').trim();
   const item = String(data['품목'] || '').trim();
@@ -291,14 +291,14 @@ async function registerInboundMaster(data) {
     }
   }
   if (item) {
-    const doc = await getDoc('categories', 'cat_in', 'cat_in');
-    const categories = [...new Set([...(CATEGORY_FALLBACK.in.categories || []), ...((doc && doc.data.categories) || [])])];
-    const specs = { ...CATEGORY_FALLBACK.in.specs, ...((doc && doc.data.specs) || {}) };
+    const doc = await getDoc('categories', ds==='moveOut'?'cat_out':'cat_in', ds==='moveOut'?'cat_out':'cat_in');
+    const categories = [...new Set([...((ds==='moveOut'?CATEGORY_FALLBACK.out:CATEGORY_FALLBACK.in).categories || []), ...((doc && doc.data.categories) || [])])];
+    const specs = { ...(ds==='moveOut'?CATEGORY_FALLBACK.out:CATEGORY_FALLBACK.in).specs, ...((doc && doc.data.specs) || {}) };
     let changed = false;
     if (!categories.includes(item)) { categories.push(item); changed = true; added.push('품목'); }
     const itemSpecs = [...(specs[item] || [])];
     if (spec && !itemSpecs.includes(spec)) { itemSpecs.push(spec); specs[item] = itemSpecs; changed = true; added.push('규격'); }
-    if (changed) await putDoc('categories', 'cat_in', 'cat_in', { categories, specs }, '입고구분');
+    if (changed) await putDoc('categories', ds==='moveOut'?'cat_out':'cat_in', ds==='moveOut'?'cat_out':'cat_in', { categories, specs }, ds==='moveOut'?'출고구분':'입고구분');
   }
   return added;
 }
@@ -736,7 +736,7 @@ async function handleDbApi(req, res) {
       const row = await insertTop(ds, data);
       if (ds === 'moveOut' && b['작업지시번호']) await completeWorkOrderShipment(b['작업지시번호'], b['날짜']);
       let registered = [];
-      if (ds === 'moveIn') { try { registered = await registerInboundMaster(data); } catch (e) { /* 자동 등록 실패가 입고 저장을 막으면 안 된다 */ } }
+      try { registered = await registerInboundMaster(data, ds); } catch (e) {}
       return send(200, { ok: true, row: row.sheet_row, id: row.id, registered });
     }
     if ((m = p.match(/^\/api\/movements\/(in|out)\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
@@ -749,7 +749,7 @@ async function handleDbApi(req, res) {
       await updateRecord(row, data);
       if (ds === 'moveOut' && data['작업지시번호']) await completeWorkOrderShipment(data['작업지시번호'], data['날짜']);
       let registered = [];
-      if (ds === 'moveIn') { try { registered = await registerInboundMaster(data); } catch (e) { /* 자동 등록 실패가 입고 수정을 막으면 안 된다 */ } }
+      try { registered = await registerInboundMaster(data, ds); } catch (e) {}
       return send(200, { ok: true, row: row.sheet_row, registered });
     }
     if (p === '/api/inventory' && method === 'GET') {
