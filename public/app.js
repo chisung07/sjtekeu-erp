@@ -473,7 +473,7 @@ async function machinePage(){
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, endpoint:`/api/production?machine=${m}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const specKey=c.replace(/Lot$/,'규격'); const rec=recipes.find(x=>x['품목']===r['품목']&&x['제품규격']===r['규격'])||recipes.find(x=>x['품목']===String(r['품목']||'').replace(/\(1차\)$/,'')&&x['제품규격']===r['규격']); const is2=m!=='3'&&String(r['품목']||'').includes('ALGCPE')&&!String(r['품목']||'').includes('(1차)')&&String(r['알루미늄거래처']||'').trim()==='1차'; const spec=c.endsWith('Lot')&&!(is2&&(specKey==='유리섬유규격'||specKey==='알루미늄규격'))?((r[specKey]&&r[specKey]!=='1차 반제품')?r[specKey]:(rec?rec[specKey]||'':'')):''; const stage=c==='품목'&&m!=='3'?(String(r['품목']||'').includes('(1차)')?'1차':String(r['알루미늄거래처']||'').trim()==='1차'?'2차':''):''; const val=(c==='날짜'||c==='거래처')?`<button class="cell-link" onclick="openProdForm('${m}',${r._sheetRow})">${esc(r[c])}</button>`:esc(r[c]); return `<td>${val}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}${monthBox()}</div>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><i class="seg-ind"></i><button class="active">작업일보</button><button onclick="setTab('work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}${monthBox()}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
   <p>${state.month?state.month+' 기록을 표시합니다.':'최근 100건만 표시합니다. 검색하면 전체 기록에서 찾습니다.'}</p></div>`;
@@ -483,7 +483,7 @@ async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}&limit=500${state.month?'&month='+state.month:''}`); sortSetRows(d.rows);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
   curList={rows:d.rows, endpoint:`/api/workdata?machine=${m}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td><td>${esc(r['날짜'])}</td><td>${esc(r['거래처'])}</td><td>${esc(r['품목'])}</td><td>${esc(r['규격'])}</td>${M[m].work.map(f=>`<td><input class="work-inline" value="${esc(r[f])}" aria-label="${f}" style="width:92px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveWorkField('${m}',${r._sheetRow},'${f}',this.value,'${r._id||''}');focusNextWorkInput(this);}" onblur="saveWorkField('${m}',${r._sheetRow},'${f}',this.value,'${r._id||''}')"></td>`).join('')}<td>${noteCell('work',m,r)}</td><td><span class="row-btns"><button class="danger" onclick="deleteRow('/api/workdata/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
-  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}</div>
+  return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><i class="seg-ind"></i><button onclick="setTab('prod')">작업일보</button><button class="active">작업데이터</button></div>${searchBox('검색: 거래처, 품목, 규격, 날짜 등')}${monthBox()}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>날짜</th><th>거래처</th><th>품목</th><th>규격</th>${M[m].work.map(f=>`<th>${f}</th>`).join('')}<th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
@@ -1176,8 +1176,8 @@ async function rajiPage(){
     <div class="raji-sec"><span class="raji-dot"></span>작성된 성적서 <span class="raji-note">최근 한 달 · 출고월로 검색</span></div>
     <div class="raji-list" id="raji-saved-list">${rajiSavedListHtml()}</div>
   </div>
-  <div class="tabs"><button class="${rajiStep===1?'active':''}" onclick="rajiStep=1;persistRajiDraft();render()">체크리스트</button>
-  <button class="${rajiStep===2?'active':''}" onclick="rajiStep=2;persistRajiDraft();render()">검사성적서</button></div>
+  <div class="tabs"><i class="seg-ind"></i><button class="${rajiStep===1?'active':''}" onclick="rajiTabPick(this,1)">체크리스트</button>
+  <button class="${rajiStep===2?'active':''}" onclick="rajiTabPick(this,2)">검사성적서</button></div>
   <div id="raji-editor">${rajiStep===1?rajiStep1Html():rajiStep2Html()}</div>`;
 }
 function rajiListHtml(){
@@ -1457,3 +1457,5 @@ window.deleteRecipe=row=>{ if(!confirm('레시피를 삭제할까요?')) return;
 window.addRecipe=item=>openRecipeForm(0,item);
 
 window.segPick=(btn,f)=>{ const seg=btn.parentElement, ind=seg.querySelector('.seg-ind'); ind.style.left=btn.offsetLeft+'px'; ind.style.width=btn.offsetWidth+'px'; seg.querySelectorAll('button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); state.woFilter=f; setTimeout(render,300); };
+
+window.rajiTabPick=(btn,s)=>{ const t=btn.parentElement, ind=t.querySelector('.seg-ind'); if(ind){ind.style.left=btn.offsetLeft+'px';ind.style.width=btn.offsetWidth+'px';} t.querySelectorAll('button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); rajiStep=s; persistRajiDraft(); setTimeout(render,300); };

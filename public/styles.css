@@ -440,3 +440,8 @@ thead th{text-align:center}
 @media(max-width:1024px){.raji-top{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1400px){.raji-top{grid-template-columns:1fr 1fr}.raji-top .raji-box .raji-row{grid-template-columns:minmax(0,1fr) 100px 130px 80px 48px;font-size:12px}.raji-ship{font-size:12px}.raji-ship .raji-spec{width:130px}}
 @media(max-width:900px){.raji-top{grid-template-columns:1fr}}
+.raji-top .raji-sec-row{margin-bottom:14px}
+.tabs{display:inline-flex;background:#e9e9ec;border-radius:12px;padding:3px;gap:2px;margin:14px 0}
+.tabs button{border:0;background:transparent;padding:7px 16px;border-radius:9px;font-size:14px;cursor:pointer;color:var(--ink)}
+.tabs button.active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600}
+.tabs{position:relative}.tabs button{position:relative;z-index:1}.tabs button.active{background:transparent;box-shadow:none}
