@@ -425,3 +425,6 @@ thead th{text-align:center}
 .raji-top .raji-list{max-height:none}
 .raji-top .raji-list{max-height:190px;overflow-y:auto}
 .raji-top .raji-box{max-height:190px;overflow-y:auto}
+.raji-top .raji-box .raji-row{display:grid;grid-template-columns:150px 110px 140px 90px 52px;align-items:center}
+.raji-ship .raji-date{width:76px}.raji-ship .raji-spec{width:150px}.raji-ship .raji-qty{width:64px;text-align:right}
+.raji-top .raji-box,.raji-top .raji-list{max-height:214px}
