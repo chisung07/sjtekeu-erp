@@ -445,3 +445,4 @@ thead th{text-align:center}
 .tabs button{border:0;background:transparent;padding:7px 16px;border-radius:9px;font-size:14px;cursor:pointer;color:var(--ink)}
 .tabs button.active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600}
 .tabs{position:relative}.tabs button{position:relative;z-index:1}.tabs button.active{background:transparent;box-shadow:none}
+.tabs button.active{color:var(--ink)}
