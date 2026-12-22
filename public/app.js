@@ -375,7 +375,7 @@ async function render(keep){
   const app=$('#app');
   const pageAtStart=state.page;
   const scrollY=keep?window.scrollY:0, mainScroll=keep?($('#main')?.scrollTop||0):0;
-  if(!keep) app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;
+  if(!keep&&!$('#main')) app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main"><p>불러오는 중…</p></main></div>`;
   let html='';
   try{
     if(state.page==='dashboard'){ html=await dashboard(); }
@@ -389,7 +389,7 @@ async function render(keep){
     else if(state.page==='master'){ html=masterPage(); }
   }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
   if(keep&&state.page!==pageAtStart) return;
-  app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main">${html}</main></div>`;
+  const mainEl=$('#main'); if(mainEl){ mainEl.innerHTML=html; const sb=document.querySelector('.sidebar'); if(sb) sb.outerHTML=menu(); } else app.innerHTML=`<div class="layout">${menu()}<main class="main" id="main">${html}</main></div>`;
   const segBtn=document.querySelector('.seg button.active'), segInd=document.querySelector('.seg-ind'); if(segBtn&&segInd){ segInd.style.transition='none'; segInd.style.left=segBtn.offsetLeft+'px'; segInd.style.width=segBtn.offsetWidth+'px'; requestAnimationFrame(()=>segInd.style.transition=''); }
   if(keep){ window.scrollTo(0,scrollY); const main=$('#main'); if(main) main.scrollTop=mainScroll; }
 }
