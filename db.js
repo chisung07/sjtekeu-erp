@@ -399,7 +399,7 @@ async function completeWorkOrderShipment(number, date) {
   await updateRecord(row, o);
   return o;
 }
-const bomQty = qty => Number(qty) || 0;
+const bomQty = qty => { const q = Number(qty) || 0; const base = Math.floor(q / 100) * 100; return q - base > 50 ? base + 100 : base; };
 function stageOf(o, machine) {
   if (!o || String(machine) === '3') return '';
   const item = String(o['품목'] || '');
