@@ -1440,9 +1440,9 @@ window.downloadMoveExcel=async type=>{
   a.download=label+(state.month?'_'+state.month:'')+'.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
 window.downloadExcel=async()=>{ const d=await api('/api/export'); const names={prod2:'2호기',work2:'2호기데이터',prod5:'5호기',work5:'5호기데이터',prod3:'3호기',work3:'3호기데이터',moveIn:'입고',moveOut:'출고',workorders:'작업지시',inspections:'설비점검',recipes:'레시피',raji:'성적서'};
-  for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
-    const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n');
-    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(names[k]||k)+'.csv'; a.click(); } };
+  let out='\ufeff'; for(const [k,rows] of Object.entries(d.data)){ if(!rows.length) continue; const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(x=>!x.startsWith('_'));
+    out+='['+(names[k]||k)+']\n'+[keys.join(','),...rows.map(r=>keys.map(x=>'"'+String(r[x]??'').replace(/"/g,'""')+'"').join(','))].join('\n')+'\n\n'; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'text/csv'})); a.download='ERP전체.csv'; a.click(); };
 window.openRecipeForm=(row,item)=>{ const r=row?recipes.find(x=>x._sheetRow===row)||{}:{품목:item||''}; const f=(n,l)=>`<label>${l}</label><input name="${n}" value="${esc(r[n]||'')}">`;
   openModal(`<h3>레시피 ${row?'수정':'추가'}</h3><form onsubmit="return submitRecipe(event,${row||0})">${f('품목','품목')}${f('제품규격','제품규격')}${f('알루미늄거래처','알루미늄 거래처')}${f('알루미늄규격','알루미늄 규격')}${f('유리섬유거래처','유리섬유 거래처')}${f('유리섬유규격','유리섬유 규격')}${f('필름거래처','필름 거래처')}${f('필름규격','필름 규격')}<div class="modal-btns"><button type="button" onclick="closeModal()">취소</button><button class="primary">저장</button></div></form>`); };
 window.submitRecipe=(e,row)=>{ e.preventDefault(); const b=formData(e.target); closeModal();
