@@ -989,9 +989,11 @@ const SCHED_HOLIDAYS={'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-0
 function schedDateAdd(ds,n){ const d=new Date(ds+'T00:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
 function schedMonday(ds){ const d=new Date(ds+'T00:00:00'); const off=(d.getDay()+6)%7; return schedDateAdd(ds,-off); }
 function schedSave(){ optimisticSave(()=>api('/api/schedule',{method:'PUT',body:JSON.stringify(schedData),keepCache:true}),null,['/api/schedule']); }
+const SCHED_COLORS=[['#1971c2','#dbeafe'],['#e8590c','#ffe8cc'],['#2b8a3e','#d3f9d8'],['#c2255c','#ffdeeb'],['#6741d9','#e5dbff'],['#0b7285','#c5f6fa'],['#e67700','#fff3bf'],['#a61e4d','#fcc2d7'],['#364fc7','#dbe4ff'],['#087f5b','#c3fae8'],['#862e9c','#f3d9fa'],['#d9480f','#ffe8cc']];
+function schedColor(wo){ if(!wo) return SCHED_COLORS[0]; let h=0; for(const c of String(wo)) h=(h*31+c.charCodeAt(0))>>>0; return SCHED_COLORS[h%SCHED_COLORS.length]; }
 function schedBlockHtml(b){
-  const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10));
-  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')"><i style="width:${pct}%"></i><span>${esc(b.label)}</span><small>${numFmt(b.qty)}M</small></div>`;
+  const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo);
+  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(b.label)}</span>${b.qty!==1000?`<small>${numFmt(b.qty)}M</small>`:''}</div>`;
 }
 async function schedulePage(){
   const [d]=await Promise.all([api('/api/schedule').catch(()=>({blocks:[],companyHolidays:[]})),loadWorkOrders()]);
@@ -1037,7 +1039,7 @@ async function schedulePage(){
     </div>
     <aside class="sched-side">
       <div class="card"><h3>미배정 작업지시</h3>
-        ${unassigned.map(o=>{const due=String(o['납품일자']||'').slice(0,10);return `<div class="sched-wo ${due&&due<today()?'sched-overdue':''}" draggable="true" ondragstart="schedDragStart(event,'wo','${esc(o['번호'])}')"><b>${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</b><small>${esc(o['번호'])} · 납품 ${due||'ASAP'} · 남은 ${numFmt(o.remain)}M</small></div>`;}).join('')||'<p class="dash-sub">없습니다.</p>'}
+        ${unassigned.map(o=>{const due=String(o['납품일자']||'').slice(0,10);const col=schedColor(o['번호']);return `<div class="sched-wo ${due&&due<today()?'sched-overdue':''}" draggable="true" ondragstart="schedDragStart(event,'wo','${esc(o['번호'])}')" style="border-left:5px solid ${col[0]};background:${col[1]}"><b>${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</b><small>${esc(o['번호'])} · 납품 ${due||'ASAP'} · 남은 ${numFmt(o.remain)}M</small></div>`;}).join('')||'<p class="dash-sub">없습니다.</p>'}
       </div>
       <div class="card" ondragover="event.preventDefault()" ondrop="schedDrop(event,'','side')"><h3>옆에 둔 작업</h3>
         <div class="sched-side-blocks">${side.map(schedBlockHtml).join('')||'<p class="dash-sub">없습니다. 네모를 여기로 끌어다 놓을 수 있습니다.</p>'}</div>
