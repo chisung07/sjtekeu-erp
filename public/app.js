@@ -993,7 +993,7 @@ const SCHED_COLORS=[['#1971c2','#dbeafe'],['#e8590c','#ffe8cc'],['#2b8a3e','#d3f
 function schedColor(wo){ if(!wo) return SCHED_COLORS[0]; let h=0; for(const c of String(wo)) h=(h*31+c.charCodeAt(0))>>>0; return SCHED_COLORS[h%SCHED_COLORS.length]; }
 function schedBlockHtml(b){
   const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo||b.label);
-  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(b.label)}</span>${(b.stage||b.qty!==1000)?`<small>${b.stage?b.stage+'차':''}${b.stage&&b.qty!==1000?' · ':''}${b.qty!==1000?numFmt(b.qty)+'M':''}</small>`:''}</div>`;
+  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(String(b.label).replace(/^[^ ]+ (?=.*\*)/,''))}</span>${(b.stage||b.qty!==1000)?`<small>${b.stage?b.stage+'차':''}${b.stage&&b.qty!==1000?' · ':''}${b.qty!==1000?numFmt(b.qty)+'M':''}</small>`:''}</div>`;
 }
 async function schedulePage(){
   const [d]=await Promise.all([api('/api/schedule').catch(()=>({blocks:[],companyHolidays:[]})),loadWorkOrders()]);
@@ -1061,7 +1061,7 @@ window.schedDrop=(e,date,lane)=>{
     if(remain<=0) return;
     let left=remain, n=0;
     while(left>0){ const q=Math.min(1000,left);
-      schedData.blocks.push({id:'b'+Date.now()+'-'+(n++),date:date||today(),lane,label:(o['거래처']+' '+o['규격']).trim(),qty:q,wo:o['번호']});
+      schedData.blocks.push({id:'b'+Date.now()+'-'+(n++),date:date||today(),lane,label:String(o['규격']||'').trim(),qty:q,wo:o['번호']});
       left-=q; }
   }else return;
   schedSave(); render();
