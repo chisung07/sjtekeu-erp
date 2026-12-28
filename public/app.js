@@ -1020,7 +1020,7 @@ async function schedulePage(){
     const hol=SCHED_HOLIDAYS[date], comp=schedData.companyHolidays.includes(date);
     const cls=[date===today()?'sched-today':'',hol||comp?'sched-holiday':''].join(' ');
     return `<div class="sched-row ${cls}">
-      <button class="sched-date" title="눌러서 회사 휴무 지정/해제" onclick="schedToggleHoliday('${date}')"><b>${Number(date.slice(5,7))}/${Number(date.slice(8,10))}</b> ${dow}${hol?`<small>${esc(hol)}</small>`:comp?'<small>회사 휴무</small>':''}</button>
+      <button class="sched-date" title="눌러서 회사 휴무 지정/해제" onclick="schedToggleHoliday('${date}')"><b>${Number(date.slice(5,7))}/${Number(date.slice(8,10))}</b> ${dow}${hol?`<small>${esc(hol)}</small>`:''}</button>
       ${cell(date,'out')}${cell(date,'2')}${cell(date,'5')}${cell(date,'3')}</div>`;
   }).join('');
   return `<h2>생산스케줄</h2>
