@@ -823,7 +823,7 @@ async function handleDbApi(req, res) {
         id: String(x.id || '').slice(0, 60), date: String(x.date || '').slice(0, 10),
         lane: ['2', '5', '3', 'side'].includes(String(x.lane)) ? String(x.lane) : 'side',
         label: String(x.label || '').slice(0, 80),
-        qty: Math.max(0, Math.min(1000, Number(x.qty) || 0)), wo: String(x.wo || '').slice(0, 40)
+        qty: Math.max(0, Math.min(1000, Number(x.qty) || 0)), wo: String(x.wo || '').slice(0, 40), stage: ['1','2'].includes(String(x.stage)) ? String(x.stage) : ''
       })).filter(x => x.id && x.label);
       const companyHolidays = (Array.isArray(b.companyHolidays) ? b.companyHolidays : []).map(x => String(x).slice(0, 10)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x));
       await setState('productionSchedule', { blocks, companyHolidays });
