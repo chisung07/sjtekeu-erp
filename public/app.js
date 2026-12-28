@@ -472,7 +472,7 @@ async function machinePage(){
   const d=await api(`/api/production?machine=${m}&limit=500${state.month?'&month='+state.month:''}`); sortSetRows(d.rows);
   const cols = m==='3' ? ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot'] : ['날짜','거래처','품목','규격','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot'];
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
-  curList={rows:d.rows, endpoint:`/api/production?machine=${m}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}</td>${cols.map(c=>{ const specKey=c.replace(/Lot$/,'규격'); const rec=recipes.find(x=>x['품목']===r['품목']&&x['제품규격']===r['규격'])||recipes.find(x=>x['품목']===String(r['품목']||'').replace(/\(1차\)$/,'')&&x['제품규격']===r['규격']); const is2=m!=='3'&&String(r['품목']||'').includes('ALGCPE')&&!String(r['품목']||'').includes('(1차)')&&String(r['알루미늄거래처']||'').trim()==='1차'; const spec=c.endsWith('Lot')&&!(is2&&(specKey==='유리섬유규격'||specKey==='알루미늄규격'))?((r[specKey]&&r[specKey]!=='1차 반제품')?r[specKey]:(rec?rec[specKey]||'':'')):''; const stage=c==='품목'&&m!=='3'?(String(r['품목']||'').includes('(1차)')?'1차':String(r['알루미늄거래처']||'').trim()==='1차'?'2차':''):''; const val=(c==='날짜'||c==='거래처')?`<button class="cell-link" onclick="openProdForm('${m}',${r._sheetRow})">${esc(r[c])}</button>`:esc(r[c]); return `<td>${val}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
+  curList={rows:d.rows, endpoint:`/api/production?machine=${m}`, rowHtml:r=>`<tr class="${String(r['날짜']).slice(0,10)===today()?'today-row':''}"><td>${r['작업지시번호']?`<button class="wo-link" onclick="openWoPopup('${esc(r['작업지시번호'])}')">${esc(r['작업지시번호'])}</button>`:''}${r['같이생산작업번호']?`<div><button class="wo-link" onclick="openWoPopup('${esc(r['같이생산작업번호'])}')">${esc(r['같이생산작업번호'])}</button></div>`:''}</td>${cols.map(c=>{ const specKey=c.replace(/Lot$/,'규격'); const rec=recipes.find(x=>x['품목']===r['품목']&&x['제품규격']===r['규격'])||recipes.find(x=>x['품목']===String(r['품목']||'').replace(/\(1차\)$/,'')&&x['제품규격']===r['규격']); const is2=m!=='3'&&String(r['품목']||'').includes('ALGCPE')&&!String(r['품목']||'').includes('(1차)')&&String(r['알루미늄거래처']||'').trim()==='1차'; const spec=c.endsWith('Lot')&&!(is2&&(specKey==='유리섬유규격'||specKey==='알루미늄규격'))?((r[specKey]&&r[specKey]!=='1차 반제품')?r[specKey]:(rec?rec[specKey]||'':'')):''; const stage=c==='품목'&&m!=='3'?(String(r['품목']||'').includes('(1차)')?'1차':String(r['알루미늄거래처']||'').trim()==='1차'?'2차':''):''; const val=(c==='날짜'||c==='거래처')?`<button class="cell-link" onclick="openProdForm('${m}',${r._sheetRow})">${esc(r[c])}</button>`:esc(r[c]); const sub2=c==='규격'&&r['같이생산규격']?`<div class="cell-sub">+ ${esc(r['같이생산규격'])}</div>`:''; return `<td>${val}${sub2}${spec?`<div class="cell-sub">${esc(spec)}</div>`:''}</td>`; }).join('')}<td><span class="qty"><input type="number" min="0" value="${esc(r['생산량'])}" id="qty-${r._sheetRow}" aria-label="생산량" onkeydown="if(event.key==='Enter'){event.preventDefault();saveQty('${m}',${r._sheetRow});this.blur();}" onblur="saveQty('${m}',${r._sheetRow})"></span></td><td>${noteCell('prod',m,r)}</td><td><span class="row-btns"><button onclick="openProdForm('${m}',${r._sheetRow})">수정</button><button onclick="copyProd('${m}',${r._sheetRow})">복사</button><button class="danger" onclick="deleteRow('/api/production/${m}/${r._sheetRow}','${r._id||''}')">삭제</button></span></td></tr>`};
   return `<h2>${name}</h2><div class="toolbar"><div class="tabs"><i class="seg-ind"></i><button class="active">작업일보</button><button onclick="tabPick(this,'work')">작업데이터</button></div><button class="primary" onclick="openProdForm('${m}')">+ ${name} 입력</button>${searchBox('검색: 거래처, 품목, 규격, Lot, 날짜 등')}${monthBox()}</div>
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th>${cols.map(c=>`<th>${c}</th>`).join('')}<th>생산량 (즉석 입력)</th><th>비고 (즉석 입력)</th><th>관리</th></tr></thead><tbody id="tbody">
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
@@ -716,6 +716,8 @@ window.openProdForm=(m,row,copy,preset)=>{
   openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${edit?row:'null'})">
   ${woSelectHtml(r['작업지시번호'],'prod')}
   <div class="wo-ref" id="wo-ref"></div>
+  ${woSelectHtml(r['같이생산작업번호'],'prod','같이생산작업번호','wo-select2','같이 생산 작업번호 (합폭일 때만)')}
+  ${dl('같이생산규격', L['제품규격']||[], '같이 생산 규격', r['같이생산규격'])}
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
   
@@ -758,6 +760,11 @@ window.openProdForm=(m,row,copy,preset)=>{
     form.querySelector('[name="규격"]').value=o['규격'];
     applyRecipe(); refreshStockLines(form);
   });
+  const woSel2=form.querySelector('#wo-select2');
+  if(woSel2) woSel2.addEventListener('change',()=>{
+    const o=workOrders.find(x=>x['번호']===woSel2.value);
+    if(o) form.querySelector('[name="같이생산규격"]').value=o['규격'];
+  });
   showWoRef((r['작업지시번호']&&workOrders.find(x=>x['번호']===r['작업지시번호']))||(r['세분화규격']||r['작업지시비고']?{세분화규격:r['세분화규격']||'',비고:r['작업지시비고']||''}:null));
   form.querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>refreshStockLines(form)));
   if(!row&&r['품목']&&r['규격']) applyRecipe();
@@ -783,7 +790,7 @@ window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...f
   patchCachePrefix(cacheKey,v=>{ v.rows=v.rows||[];
     if(row){ const r=v.rows.find(x=>x._sheetRow===row); if(r) Object.assign(r,b); }
     else { shiftRows(v.rows,firstRow,1); v.rows.unshift({...b,생산량:'',비고:'',_sheetRow:firstRow}); } });
-  if(b['작업지시번호']){ const o=workOrders.find(x=>x['번호']===b['작업지시번호']); if(o){ o['작업호기']=[...new Set([...(o['작업호기']||[]),m+'호기'])].sort(); if(!['작업완료','출고완료','보류'].includes(o['상태'])) o['상태']='작업중'; syncWoCache(); } }
+  [b['작업지시번호'],b['같이생산작업번호']].forEach(n=>{ if(n){ const o=workOrders.find(x=>x['번호']===n); if(o){ o['작업호기']=[...new Set([...(o['작업호기']||[]),m+'호기'])].sort(); if(!['작업완료','출고완료','보류'].includes(o['상태'])) o['상태']='작업중'; syncWoCache(); } } });
   invalidateApiCache('/api/inventory'); invalidateApiCache('/api/raji');
   closeModal(); render();
   optimisticSave(()=>row?api(`/api/production/${m}/${row}`,{method:'PUT',body:JSON.stringify(b),keepCache:true})
@@ -1068,12 +1075,12 @@ window.openWoPopup=async number=>{
   <tr><th>상태</th><td>${woBadge(o)}</td></tr>${o['비고']?`<tr><th>비고</th><td>${esc(o['비고'])}</td></tr>`:''}</table>
   <button onclick="closeModal()">닫기</button>`);
 };
-function woSelectHtml(current, mode){
+function woSelectHtml(current, mode, name='작업지시번호', id='wo-select', label='작업번호'){
   // mode: prod=진행 중만, out=작업완료 먼저
   let opts=workOrders.filter(o=>mode==='out' ? o['상태']!=='출고완료' : !['작업완료','출고완료','보류'].includes(o['상태']));
   if(mode==='out') opts.sort((a,b)=>(b['상태']==='작업완료')-(a['상태']==='작업완료'));
   if(current && !opts.find(o=>o['번호']===current)){ const cur=workOrders.find(o=>o['번호']===current); if(cur) opts=[cur,...opts]; }
-  return `<label>작업번호</label><select name="작업지시번호" id="wo-select"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
+  return `<label>${label}</label><select name="${name}" id="${id}"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
 }
 // 입력 팝업 자재 재고 표시 (3,000M 미만 재고 부족)
 function stockLine(cat,spec){
