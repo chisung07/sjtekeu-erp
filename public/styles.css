@@ -462,17 +462,17 @@ thead th{text-align:center}
 /* 생산 스케줄 */
 .sched-wrap{display:flex;gap:16px;align-items:flex-start}
 .sched-main{flex:1;min-width:0;padding:0;overflow:hidden}
-.sched-side{width:270px;flex-shrink:0}
+.sched-side{width:240px;flex-shrink:0}
 .sched-side h3{margin:0 0 10px;font-size:15px}
-.sched-row{display:grid;grid-template-columns:92px 1.1fr 1.4fr 1.4fr 1.4fr;border-bottom:1px solid var(--border);min-height:56px}
+.sched-row{display:grid;grid-template-columns:84px 0.8fr 1.4fr 1.4fr 1.4fr;border-bottom:1px solid var(--border);min-height:56px}
 .sched-head{min-height:0;background:#f9fafb;font-weight:700}
 .sched-head>div{padding:10px 8px;border-right:1px solid var(--border)}
 .sched-date{border:0;border-right:1px solid var(--border);border-radius:0;background:transparent;min-height:0;padding:6px 8px;text-align:left;font-size:14px}
 .sched-date small{display:block;color:var(--red);font-size:11px}
-.sched-cell{display:flex;flex-direction:row;flex-wrap:nowrap;gap:4px;align-items:center;overflow-x:auto;padding:5px;border-right:1px solid var(--border);min-width:0;scrollbar-width:thin}
-.sched-block{position:relative;flex:0 0 76px;width:76px;height:46px;border:1.5px solid var(--blue);border-radius:8px;overflow:hidden;cursor:grab;background:#fff;padding:3px 5px}
+.sched-cell{display:flex;flex-direction:row;flex-wrap:nowrap;gap:3px;align-items:center;overflow-x:auto;padding:4px;border-right:1px solid var(--border);min-width:0;scrollbar-width:thin}
+.sched-block{position:relative;flex:0 0 60px;width:60px;height:44px;border:1.5px solid var(--blue);border-radius:8px;overflow:hidden;cursor:grab;background:#fff;padding:3px 5px}
 .sched-block i{position:absolute;left:0;top:0;bottom:0;background:#dbeafe}
-.sched-block span{position:relative;display:block;font-size:12px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sched-block span{position:relative;display:block;font-size:11px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sched-block small{position:relative;display:block;font-size:11px;color:var(--muted)}
 .sched-ship{flex:0 0 auto;border:1px solid var(--border);border-radius:8px;padding:3px 7px;font-size:12px;font-weight:600;background:#fff7e6}
 .sched-ship small{display:block;color:var(--muted);font-weight:400}
