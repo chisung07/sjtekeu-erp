@@ -109,10 +109,10 @@ const MACHINES = {
 };
 function prodFields(machine) {
   const names = machine === '3'
-    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격']
+    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름1거래처','필름1Lot','필름2거래처','필름2Lot','알루미늄2거래처','알루미늄2Lot','생산량','비고','알루미늄규격','유리섬유규격','필름1규격','필름2규격','알루미늄2규격','같이생산작업번호','같이생산규격']
     : machine === '5'
-    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격']
-    : ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격'];
+    ? ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','생산Lot','비고','알루미늄규격','유리섬유규격','필름규격','같이생산작업번호','같이생산규격']
+    : ['작업지시번호','날짜','거래처','품목','규격','공정','알루미늄거래처','알루미늄Lot','유리섬유거래처','유리섬유Lot','필름거래처','필름Lot','생산량','비고','알루미늄규격','유리섬유규격','필름규격','같이생산작업번호','같이생산규격'];
   return names.map((name, i) => ({ name, col: i + 1 }));
 }
 const F = names => names.map((name, i) => ({ name, col: i + 1 }));
@@ -126,7 +126,7 @@ DATASETS.moveOut = { table: 'movements', type: 'out', tab: '출고', firstRow: 3
 DATASETS.workorders = { table: 'workorders', tab: '작업지시', firstRow: 4, headerRow: 3, headers: ['거래처명','날짜','품명','규격','수량','납기일','출고일','비고','번호','생산수량','상태','세분화규격'],
   fields: F(['거래처','등록일','제품','규격','계획수량','납품일자','출고일','비고','번호','생산수량','상태','세분화규격']), keyField: '번호' };
 DATASETS.inspections = { table: 'inspections', tab: '설비점검', firstRow: 2, headers: ['날짜','설비','점검항목','상태','비고'], fields: F(['날짜','설비','점검항목','상태','비고']), keyField: '날짜' };
-DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: ['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격'], fields: F(['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격']), keyField: '품목' };
+DATASETS.recipes = { table: 'recipes', tab: '레시피', firstRow: 2, headers: ['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격','같이생산작업번호','같이생산규격'], fields: F(['품목','제품규격','알루미늄거래처','알루미늄규격','유리섬유거래처','유리섬유규격','필름거래처','필름규격','같이생산작업번호','같이생산규격']), keyField: '품목' };
 DATASETS.bom = { table: 'bom_deductions', tab: 'BOM차감', firstRow: 2, headers: ['날짜','설비','작업일보행','자재구분','규격','차감량','비고'], fields: F(['날짜','설비','작업일보행','자재구분','규격','차감량','비고']), keyField: '날짜' };
 DATASETS.raji = { table: 'raji_records', tab: '성적서', firstRow: 2, headers: ['ID','출고일','규격','작업지시번호','상태','생산량','Lot범위','불량','측정값','체크리스트작성','성적서작성','수정일'],
   fields: F(['id','출고일','규격','작업지시번호','상태','생산량','lotRanges','defects','measures','체크리스트작성','성적서작성','수정일']), keyField: 'id', raji: true };
@@ -341,10 +341,13 @@ function woStatus(o, machines = [], shipped = null) {
   return '대기';
 }
 async function workOrderMachines() {
-  const r = await q(`SELECT DISTINCT data->>'작업지시번호' AS number, machine
-    FROM production_records
-    WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL
-      AND COALESCE(data->>'작업지시번호','') <> ''`);
+  const r = await q(`SELECT DISTINCT number, machine FROM (
+      SELECT data->>'작업지시번호' AS number, machine FROM production_records
+      WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL AND COALESCE(data->>'작업지시번호','') <> ''
+      UNION ALL
+      SELECT data->>'같이생산작업번호' AS number, machine FROM production_records
+      WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL AND COALESCE(data->>'같이생산작업번호','') <> ''
+    ) x`);
   const map = new Map();
   for (const row of r.rows) {
     if (!map.has(row.number)) map.set(row.number, new Set());
@@ -357,12 +360,13 @@ async function enrichWorkOrders(rows) {
   // 생산수량도 장부에 쌓지 않고 작업일보 행에서 매번 다시 계산한다. 1차는 세지 않는다.
   const pr = await q(`SELECT dataset, data FROM production_records
     WHERE dataset IN ('prod2','prod5','prod3') AND deleted_at IS NULL
-      AND COALESCE(data->>'작업지시번호','') <> ''`);
+      AND (COALESCE(data->>'작업지시번호','') <> '' OR COALESCE(data->>'같이생산작업번호','') <> '')`);
   const produced = {};
   for (const row of pr.rows) {
     if (stageOf(row.data, row.dataset.slice(4)) === '1차') continue;
-    const number = row.data['작업지시번호'];
-    produced[number] = (produced[number] || 0) + numVal(row.data['생산량']);
+    for (const number of [row.data['작업지시번호'], row.data['같이생산작업번호']]) {
+      if (number) produced[number] = (produced[number] || 0) + numVal(row.data['생산량']);
+    }
   }
   const out = await q(`SELECT DISTINCT data->>'작업지시번호' AS number FROM movements WHERE dataset='moveOut' AND deleted_at IS NULL AND COALESCE(data->>'작업지시번호','') <> '' AND COALESCE(data->>'날짜','') <= $1`, [todayKST()]);
   const shipped = new Set(out.rows.map(r => r.number));
@@ -414,8 +418,8 @@ function bomMaterials(machine, o) {
   const stage = stageOf(o, machine);
   if (stage !== '2차') { add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']); }
   {
-    if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); if (stage !== '2차') add('알루미늄', o['알루미늄2규격']); }
-    else add('필름', o['필름규격']);
+    if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); if (stage !== '2차') add('알루미늄', o['알루미늄2규격','같이생산작업번호','같이생산규격']); }
+    else add('필름', o['필름규격','같이생산작업번호','같이생산규격']);
   }
   return out;
 }
@@ -536,13 +540,13 @@ async function handleDbApi(req, res) {
     if (p === '/api/recipes' && method === 'GET')
       return send(200, { ok: true, rows: (await listRecords('recipes')).map(pub) });
     if (p === '/api/recipes' && method === 'POST') {
-      const data = { 품목: b['품목'] || '', 제품규격: b['제품규격'] || '', 알루미늄거래처: b['알루미늄거래처'] || '', 알루미늄규격: b['알루미늄규격'] || '', 유리섬유거래처: b['유리섬유거래처'] || '', 유리섬유규격: b['유리섬유규격'] || '', 필름거래처: b['필름거래처'] || '', 필름규격: b['필름규격'] || '' };
+      const data = { 품목: b['품목'] || '', 제품규격: b['제품규격'] || '', 알루미늄거래처: b['알루미늄거래처'] || '', 알루미늄규격: b['알루미늄규격'] || '', 유리섬유거래처: b['유리섬유거래처'] || '', 유리섬유규격: b['유리섬유규격'] || '', 필름거래처: b['필름거래처'] || '', 필름규격: b['필름규격','같이생산작업번호','같이생산규격'] || '' };
       const row = await insertTop('recipes', data);
       return send(200, { ok: true, row: pub(row) });
     }
     if ((m = p.match(/^\/api\/recipes\/(\d+)$/)) && method === 'PUT') {
       const row = await getByRow('recipes', m[1]); if (!row) return send(404, { ok: false, error: '레시피를 찾지 못했습니다.' });
-      const data = { ...row.data, 품목: b['품목'] ?? row.data['품목'], 제품규격: b['제품규격'] ?? row.data['제품규격'], 알루미늄거래처: b['알루미늄거래처'] ?? '', 알루미늄규격: b['알루미늄규격'] ?? '', 유리섬유거래처: b['유리섬유거래처'] ?? '', 유리섬유규격: b['유리섬유규격'] ?? '', 필름거래처: b['필름거래처'] ?? '', 필름규격: b['필름규격'] ?? '' };
+      const data = { ...row.data, 품목: b['품목'] ?? row.data['품목'], 제품규격: b['제품규격'] ?? row.data['제품규격'], 알루미늄거래처: b['알루미늄거래처'] ?? '', 알루미늄규격: b['알루미늄규격'] ?? '', 유리섬유거래처: b['유리섬유거래처'] ?? '', 유리섬유규격: b['유리섬유규격'] ?? '', 필름거래처: b['필름거래처'] ?? '', 필름규격: b['필름규격','같이생산작업번호','같이생산규격'] ?? '' };
       await updateRecord(row, data);
       return send(200, { ok: true });
     }
@@ -624,6 +628,10 @@ async function handleDbApi(req, res) {
           workOrder['상태'] = woStatus(workOrder, workOrder['작업호기']);
         }
       }
+      if (data['같이생산작업번호']) {
+        const wo2 = await findWorkOrder(data['같이생산작업번호']);
+        if (wo2 && !['작업완료','출고완료','보류'].includes(wo2.data['상태'])) await updateRecord(wo2, { ...wo2.data, 상태: '작업중' });
+      }
       return send(200, { ok: true, row: row.sheet_row, id: row.id, workOrder });
     }
     if ((m = p.match(/^\/api\/production\/(\d)\/(\d+)\/qty$/)) && method === 'PATCH') {
@@ -635,6 +643,7 @@ async function handleDbApi(req, res) {
       const bomDelta = bomQty(qty === '' ? 0 : qty) - bomQty(oldQty);
       const deducted = bomDelta ? bomMaterials(m[1], row.data).map(x => ({ category: x.cat, spec: x.spec, qty: bomDelta })) : [];
       const wo = row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차' ? await adjustWorkOrderQty(row.data['작업지시번호'], (qty === '' ? 0 : qty) - oldQty) : null;
+      if (row.data['같이생산작업번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['같이생산작업번호'], (qty === '' ? 0 : qty) - oldQty);
       return send(200, { ok: true, bom: deducted, workOrder: wo });
     }
     if ((m = p.match(/^\/api\/(production|workdata)\/(\d)\/(\d+)\/note$/)) && method === 'PATCH') {
@@ -662,9 +671,16 @@ async function handleDbApi(req, res) {
       const woDeltas = {};
       if (oldWo && oldActualQty) woDeltas[oldWo] = (woDeltas[oldWo] || 0) - oldActualQty;
       if (newWo && newActualQty) woDeltas[newWo] = (woDeltas[newWo] || 0) + newActualQty;
+      const oldWo2 = row.data['같이생산작업번호'] || '', newWo2 = data['같이생산작업번호'] || '';
+      if (oldWo2 && oldActualQty) woDeltas[oldWo2] = (woDeltas[oldWo2] || 0) - oldActualQty;
+      if (newWo2 && newActualQty) woDeltas[newWo2] = (woDeltas[newWo2] || 0) + newActualQty;
       for (const [number, delta] of Object.entries(woDeltas)) {
         if (!delta) continue;
         const o = await adjustWorkOrderQty(number, delta); if (o) workOrders.push(o);
+      }
+      if (newWo2 && !newActualQty) {
+        const woRow2 = await findWorkOrder(newWo2);
+        if (woRow2 && !['작업완료','출고완료','보류'].includes(woRow2.data['상태'])) await updateRecord(woRow2, { ...woRow2.data, 상태: '작업중' });
       }
       if (newWo && !newActualQty && !workOrders.length) {
         const woRow = await findWorkOrder(newWo);
@@ -694,6 +710,7 @@ async function handleDbApi(req, res) {
         || matchingWork[0];
       if (linked) await deleteRecord(linked);
       if (qty && row.data['작업지시번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['작업지시번호'], -qty);
+      if (qty && row.data['같이생산작업번호'] && stageOf(row.data, m[1]) !== '1차') await adjustWorkOrderQty(row.data['같이생산작업번호'], -qty);
       return send(200, { ok: true });
     }
     if (p === '/api/workdata' && method === 'GET') {
