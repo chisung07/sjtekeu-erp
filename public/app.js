@@ -1030,6 +1030,7 @@ async function schedulePage(){
     <button onclick="state.schedStart=schedMonday(today());render()">오늘</button>
     <button onclick="state.schedStart=schedDateAdd(state.schedStart,${range});render()">다음 →</button>
     <button onclick="schedAddBlock()">+ 작업 추가</button>
+    <button onclick="schedClearAll()">스케줄 비우기</button>
     <button style="margin-left:auto" onclick="window.print()">인쇄</button>
   </div>
   <div class="sched-wrap">
@@ -1087,6 +1088,11 @@ window.schedSubmitBlock=(e,id)=>{
   closeModal(); schedSave(); render(); return false;
 };
 window.schedDeleteBlock=id=>{ schedData.blocks=schedData.blocks.filter(x=>x.id!==id); closeModal(); schedSave(); render(); };
+window.schedClearAll=()=>{
+  openModal(`<h3>스케줄 비우기</h3><p>배치된 칸을 전부 지웁니다. 작업지시는 지워지지 않습니다.</p>
+    <button class="danger" onclick="schedData.blocks=[];schedData.companyHolidays=[];closeModal();schedSave();render()">전부 지우기</button>
+    <button onclick="closeModal()">취소</button>`);
+};
 window.schedAddBlock=()=>{
   openModal(`<h3>작업 추가</h3><form onsubmit="return schedSubmitNew(event)">
     <label>작업명</label><input name="label" required placeholder="예: 40*850">
