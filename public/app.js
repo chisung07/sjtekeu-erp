@@ -273,7 +273,7 @@ book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 
 };
 function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
-  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['ncr','wrench','부적합품 관리'],['sec','설정'],['master','book','기준정보'],['sched','clip','생산스케줄']];
+  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['ncr','wrench','부적합품 관리'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.low).length;
   const wait=(typeof workOrders!=='undefined'?workOrders:[]).filter(o=>(o['상태']||'대기')==='대기').length;
   return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
@@ -386,7 +386,6 @@ async function render(keep){
     else if(state.page==='wo'){ html=await workOrderPage(); }
     else if(state.page==='raji'){ html=await rajiPage(); }
     else if(state.page==='ncr'){ html=await ncrPage(); }
-    else if(state.page==='sched'){ html=await schedulePage(); }
     else if(state.page==='master'){ html=masterPage(); }
   }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
   if(keep&&state.page!==pageAtStart) return;
@@ -399,7 +398,7 @@ let autoRefreshing=false;
 setInterval(async ()=>{
   if(autoRefreshing||document.hidden||pendingSaves||syncing||!me||!me.loggedIn) return;
   refreshWoWait(); checkWoNew();
-  if(['raji','master','sched'].includes(state.page)) return;
+  if(['raji','master'].includes(state.page)) return;
   if($('#modal')?.innerHTML) return;
   const ae=document.activeElement;
   if(ae&&['INPUT','TEXTAREA','SELECT'].includes(ae.tagName)) return;
@@ -981,134 +980,6 @@ window.confirmDeleteRow=(path,id)=>{
   optimisticSave(()=>api(path+((id||(target&&target._id))?('?id='+encodeURIComponent(id||target._id)):''),{method:'DELETE',keepCache:true}),null,[path.split('/').slice(0,3).join('/'),'/api/workorders','/api/production','/api/workdata']);
 };
 
-
-// ---- 생산 스케줄 ----
-// 날짜 세로 행, 열 출고→2호기→5호기→3호기. 네모 한 칸 0~1,000M, 호기 열 안에서 옆으로 한 줄로 늘어난다.
-let schedData={blocks:[],companyHolidays:[]};
-const SCHED_HOLIDAYS={'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-02-17':'설날','2026-02-18':'설날 연휴','2026-03-01':'삼일절','2026-03-02':'대체공휴일','2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'대체공휴일','2026-06-06':'현충일','2026-08-15':'광복절','2026-08-17':'대체공휴일','2026-09-24':'추석 연휴','2026-09-25':'추석','2026-09-26':'추석 연휴','2026-10-03':'개천절','2026-10-05':'대체공휴일','2026-10-09':'한글날','2026-12-25':'크리스마스','2027-01-01':'신정','2027-02-06':'설날 연휴','2027-02-07':'설날','2027-02-08':'설날 연휴','2027-03-01':'삼일절','2027-05-05':'어린이날','2027-05-13':'부처님오신날','2027-06-06':'현충일','2027-08-15':'광복절','2027-08-16':'대체공휴일','2027-09-14':'추석 연휴','2027-09-15':'추석','2027-09-16':'추석 연휴','2027-10-03':'개천절','2027-10-04':'대체공휴일','2027-10-09':'한글날','2027-12-25':'크리스마스'};
-function schedDateAdd(ds,n){ const d=new Date(ds+'T00:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
-function schedMonday(ds){ const d=new Date(ds+'T00:00:00'); const off=(d.getDay()+6)%7; return schedDateAdd(ds,-off); }
-function schedSave(){ optimisticSave(()=>api('/api/schedule',{method:'PUT',body:JSON.stringify(schedData),keepCache:true}),null,['/api/schedule']); }
-const SCHED_COLORS=[['#1971c2','#dbeafe'],['#e8590c','#ffe8cc'],['#2b8a3e','#d3f9d8'],['#c2255c','#ffdeeb'],['#6741d9','#e5dbff'],['#0b7285','#c5f6fa'],['#e67700','#fff3bf'],['#a61e4d','#fcc2d7'],['#364fc7','#dbe4ff'],['#087f5b','#c3fae8'],['#862e9c','#f3d9fa'],['#d9480f','#ffe8cc']];
-function schedColor(wo){ if(!wo) return SCHED_COLORS[0]; let h=0; for(const c of String(wo)) h=(h*31+c.charCodeAt(0))>>>0; return SCHED_COLORS[h%SCHED_COLORS.length]; }
-function schedBlockHtml(b){
-  const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo||b.label);
-  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(String(b.label).replace(/^[^ ]+ (?=.*\*)/,''))}</span>${(b.stage||b.qty!==1000)?`<small>${b.stage?b.stage+'차':''}${b.stage&&b.qty!==1000?' · ':''}${b.qty!==1000?numFmt(b.qty)+'M':''}</small>`:''}</div>`;
-}
-async function schedulePage(){
-  const [d]=await Promise.all([api('/api/schedule').catch(()=>({blocks:[],companyHolidays:[]})),loadWorkOrders()]);
-  schedData={blocks:d.blocks||[],companyHolidays:d.companyHolidays||[]};
-  const range=state.schedRange||14;
-  if(!state.schedStart) state.schedStart=schedMonday(today());
-  const dates=Array.from({length:range},(_,i)=>schedDateAdd(state.schedStart,i));
-  const placedWo=new Set(schedData.blocks.map(b=>b.wo).filter(Boolean));
-  const unassigned=workOrders.filter(o=>o['상태']!=='출고완료'&&!placedWo.has(o['번호']))
-    .map(o=>({...o,remain:(Number(String(o['계획수량']||'').replace(/,/g,''))||0)-(Number(o['생산수량'])||0)}))
-    .filter(o=>o.remain>0)
-    .sort((a,b)=>String(a['납품일자']||'9999').localeCompare(String(b['납품일자']||'9999')));
-  const side=schedData.blocks.filter(b=>b.lane==='side');
-  const cell=(date,lane)=>{
-    if(lane==='out'){
-      const ships=workOrders.filter(o=>String(o['납품일자']||'').slice(0,10)===date&&o['상태']!=='출고완료');
-      return `<div class="sched-cell sched-out">${ships.map(o=>`<div class="sched-ship" title="${esc(o['번호'])}">${esc(o['거래처'])} ${esc(o['규격'])}<small>${numFmt(o['계획수량'])}M</small></div>`).join('')}</div>`;
-    }
-    const blocks=schedData.blocks.filter(b=>b.date===date&&b.lane===lane);
-    return `<div class="sched-cell" ondragover="event.preventDefault()" ondrop="schedDrop(event,'${date}','${lane}')">${blocks.map(schedBlockHtml).join('')}</div>`;
-  };
-  const rows=dates.map(date=>{
-    const dow='일월화수목금토'[new Date(date+'T00:00:00').getDay()];
-    const hol=SCHED_HOLIDAYS[date], dowN=new Date(date+'T00:00:00').getDay(), isHol=(!!hol||dowN===0||dowN===6)!==schedData.companyHolidays.includes(date);
-    const cls=[date===today()?'sched-today':'',isHol?'sched-holiday':''].join(' ');
-    return `<div class="sched-row ${cls}">
-      <button class="sched-date" title="눌러서 회사 휴무 지정/해제" onclick="schedToggleHoliday('${date}')"><b>${Number(date.slice(5,7))}/${Number(date.slice(8,10))}</b> ${dow}${hol?`<small>${esc(hol)}</small>`:''}</button>
-      ${cell(date,'out')}${cell(date,'2')}${cell(date,'5')}${cell(date,'3')}</div>`;
-  }).join('');
-  return `<h2>생산스케줄</h2>
-  <div class="toolbar sched-toolbar">
-    <span class="seg"><i class="seg-ind"></i>${[[7,'이번 주'],[14,'2주'],[30,'한 달']].map(([n,t])=>`<button class="${range===n?'active':''}" onclick="state.schedRange=${n};render()">${t}</button>`).join('')}</span>
-    <button onclick="state.schedStart=schedDateAdd(state.schedStart,-${range});render()">← 이전</button>
-    <button onclick="state.schedStart=schedMonday(today());render()">오늘</button>
-    <button onclick="state.schedStart=schedDateAdd(state.schedStart,${range});render()">다음 →</button>
-    <button onclick="schedAddBlock()">+ 작업 추가</button>
-    <button onclick="schedClearAll()">스케줄 비우기</button>
-    <button style="margin-left:auto" onclick="window.print()">인쇄</button>
-  </div>
-  <div class="sched-wrap">
-    <div class="card sched-main">
-      <div class="sched-row sched-head"><div>날짜</div><div>출고</div><div>2호기</div><div>5호기</div><div>3호기</div></div>
-      ${rows}
-    </div>
-    <aside class="sched-side">
-      <div class="card"><h3>미배정 작업지시</h3>
-        ${unassigned.map(o=>{const due=String(o['납품일자']||'').slice(0,10);const col=schedColor(o['번호']);return `<div class="sched-wo ${due&&due<today()?'sched-overdue':''}" draggable="true" ondragstart="schedDragStart(event,'wo','${esc(o['번호'])}')" style="border-left:5px solid ${col[0]};background:${col[1]}"><b>${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])}</b><small>${esc(o['번호'])} · 납품 ${due||'ASAP'} · 남은 ${numFmt(o.remain)}M</small></div>`;}).join('')||'<p class="dash-sub">없습니다.</p>'}
-      </div>
-      <div class="card" ondragover="event.preventDefault()" ondrop="schedDrop(event,'','side')"><h3>옆에 둔 작업</h3>
-        <div class="sched-side-blocks">${side.map(schedBlockHtml).join('')||'<p class="dash-sub">없습니다. 네모를 여기로 끌어다 놓을 수 있습니다.</p>'}</div>
-      </div>
-    </aside>
-  </div>`;
-}
-window.schedDragStart=(e,kind,id)=>{ e.dataTransfer.setData('text/plain',kind+':'+id); e.dataTransfer.effectAllowed='move'; };
-window.schedDrop=(e,date,lane)=>{
-  e.preventDefault();
-  const [kind,id]=String(e.dataTransfer.getData('text/plain')).split(/:(.+)/).filter(Boolean);
-  if(kind==='block'){
-    const b=schedData.blocks.find(x=>x.id===id); if(!b) return;
-    b.lane=lane; if(date) b.date=date;
-  }else if(kind==='wo'){
-    const o=workOrders.find(x=>x['번호']===id); if(!o||lane==='side'&&!date) { if(!o) return; }
-    const remain=Math.max(0,(Number(String(o['계획수량']||'').replace(/,/g,''))||0)-(Number(o['생산수량'])||0));
-    if(remain<=0) return;
-    let left=remain, n=0;
-    const stages=String(o['제품']||'').includes('ALGCPE')?['1','2']:[''];
-    while(left>0){ const q=Math.min(1000,left);
-      for(const st of stages) schedData.blocks.push({id:'b'+Date.now()+'-'+(n++),date:date||today(),lane,label:String(o['규격']||'').trim(),qty:q,wo:o['번호'],stage:st});
-      left-=q; }
-  }else return;
-  schedSave(); render();
-};
-window.schedToggleHoliday=date=>{
-  const i=schedData.companyHolidays.indexOf(date);
-  if(i>=0) schedData.companyHolidays.splice(i,1); else schedData.companyHolidays.push(date);
-  schedSave(); render();
-};
-window.schedEditBlock=id=>{
-  const b=schedData.blocks.find(x=>x.id===id); if(!b) return;
-  openModal(`<h3>작업 수정</h3><form onsubmit="return schedSubmitBlock(event,'${esc(id)}')">
-    <label>작업명</label><input name="label" value="${esc(b.label)}" required>
-    <label>수량 (M, 한 칸 최대 1,000)</label><input name="qty" type="number" min="0" max="1000" step="10" value="${esc(b.qty)}" required>
-    <label>날짜</label><input name="date" type="date" value="${esc(b.date)}">
-    <label>1차·2차</label><select name="stage">${[['','구분 없음'],['1','1차'],['2','2차']].map(([v,t])=>`<option value="${v}" ${String(b.stage||'')===v?'selected':''}>${t}</option>`).join('')}</select>
-    <label>호기</label><select name="lane">${[['2','2호기'],['5','5호기'],['3','3호기'],['side','옆에 둔 작업']].map(([v,t])=>`<option value="${v}" ${b.lane===v?'selected':''}>${t}</option>`).join('')}</select>
-    <button class="primary" type="submit">저장</button>
-    <button class="danger" type="button" onclick="schedDeleteBlock('${esc(id)}')">삭제</button>
-    <button type="button" onclick="closeModal()">취소</button></form>`);
-};
-window.schedSubmitBlock=(e,id)=>{
-  e.preventDefault(); const f=formData(e.target); const b=schedData.blocks.find(x=>x.id===id); if(!b) return false;
-  b.label=f.label; b.qty=Math.max(0,Math.min(1000,Number(f.qty)||0)); if(f.date) b.date=f.date; b.lane=f.lane; b.stage=f.stage||'';
-  closeModal(); schedSave(); render(); return false;
-};
-window.schedDeleteBlock=id=>{ schedData.blocks=schedData.blocks.filter(x=>x.id!==id); closeModal(); schedSave(); render(); };
-window.schedClearAll=()=>{
-  openModal(`<h3>스케줄 비우기</h3><p>배치된 칸을 전부 지웁니다. 작업지시는 지워지지 않습니다.</p>
-    <button class="danger" onclick="schedData.blocks=[];schedData.companyHolidays=[];closeModal();schedSave();render()">전부 지우기</button>
-    <button onclick="closeModal()">취소</button>`);
-};
-window.schedAddBlock=()=>{
-  openModal(`<h3>작업 추가</h3><form onsubmit="return schedSubmitNew(event)">
-    <label>작업명</label><input name="label" required placeholder="예: 40*850">
-    <label>수량 (M, 한 칸 최대 1,000)</label><input name="qty" type="number" min="0" max="1000" step="10" value="1000" required>
-    <label>날짜</label><input name="date" type="date" value="${today()}">
-    <label>1차·2차</label><select name="stage"><option value="">구분 없음</option><option value="1">1차</option><option value="2">2차</option></select>
-    <label>호기</label><select name="lane"><option value="2">2호기</option><option value="5">5호기</option><option value="3">3호기</option><option value="side">옆에 둔 작업</option></select>
-    <button class="primary" type="submit">추가</button><button type="button" onclick="closeModal()">취소</button></form>`);
-};
-window.schedSubmitNew=e=>{
-  e.preventDefault(); const f=formData(e.target);
-  schedData.blocks.push({id:'b'+Date.now(),date:f.date||today(),lane:f.lane,label:f.label,qty:Math.max(0,Math.min(1000,Number(f.qty)||0)),wo:'',stage:f.stage||''});
-  closeModal(); schedSave(); render(); return false;
-};
 
 // ---- 작업지시 ----
 let workOrders=[], categories={in:{categories:[],specs:{}},out:{categories:[],specs:{}}}, invItems=[];
