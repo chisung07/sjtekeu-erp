@@ -992,7 +992,7 @@ function schedSave(){ optimisticSave(()=>api('/api/schedule',{method:'PUT',body:
 const SCHED_COLORS=[['#1971c2','#dbeafe'],['#e8590c','#ffe8cc'],['#2b8a3e','#d3f9d8'],['#c2255c','#ffdeeb'],['#6741d9','#e5dbff'],['#0b7285','#c5f6fa'],['#e67700','#fff3bf'],['#a61e4d','#fcc2d7'],['#364fc7','#dbe4ff'],['#087f5b','#c3fae8'],['#862e9c','#f3d9fa'],['#d9480f','#ffe8cc']];
 function schedColor(wo){ if(!wo) return SCHED_COLORS[0]; let h=0; for(const c of String(wo)) h=(h*31+c.charCodeAt(0))>>>0; return SCHED_COLORS[h%SCHED_COLORS.length]; }
 function schedBlockHtml(b){
-  const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo);
+  const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo||b.label);
   return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(b.label)}</span>${b.qty!==1000?`<small>${numFmt(b.qty)}M</small>`:''}</div>`;
 }
 async function schedulePage(){
@@ -1017,8 +1017,8 @@ async function schedulePage(){
   };
   const rows=dates.map(date=>{
     const dow='일월화수목금토'[new Date(date+'T00:00:00').getDay()];
-    const hol=SCHED_HOLIDAYS[date], comp=schedData.companyHolidays.includes(date);
-    const cls=[date===today()?'sched-today':'',hol||comp?'sched-holiday':''].join(' ');
+    const hol=SCHED_HOLIDAYS[date], dowN=new Date(date+'T00:00:00').getDay(), isHol=(!!hol||dowN===0||dowN===6)!==schedData.companyHolidays.includes(date);
+    const cls=[date===today()?'sched-today':'',isHol?'sched-holiday':''].join(' ');
     return `<div class="sched-row ${cls}">
       <button class="sched-date" title="눌러서 회사 휴무 지정/해제" onclick="schedToggleHoliday('${date}')"><b>${Number(date.slice(5,7))}/${Number(date.slice(8,10))}</b> ${dow}${hol?`<small>${esc(hol)}</small>`:''}</button>
       ${cell(date,'out')}${cell(date,'2')}${cell(date,'5')}${cell(date,'3')}</div>`;
