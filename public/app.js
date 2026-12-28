@@ -993,7 +993,7 @@ const SCHED_COLORS=[['#1971c2','#dbeafe'],['#e8590c','#ffe8cc'],['#2b8a3e','#d3f
 function schedColor(wo){ if(!wo) return SCHED_COLORS[0]; let h=0; for(const c of String(wo)) h=(h*31+c.charCodeAt(0))>>>0; return SCHED_COLORS[h%SCHED_COLORS.length]; }
 function schedBlockHtml(b){
   const pct=Math.max(0,Math.min(100,(Number(b.qty)||0)/10)); const col=schedColor(b.wo||b.label);
-  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(b.label)}</span>${b.qty!==1000?`<small>${numFmt(b.qty)}M</small>`:''}</div>`;
+  return `<div class="sched-block" draggable="true" title="${esc(b.label)} ${numFmt(b.qty)}M${b.wo?' · '+esc(b.wo):''}" ondragstart="schedDragStart(event,'block','${esc(b.id)}')" onclick="schedEditBlock('${esc(b.id)}')" style="border-color:${col[0]}"><i style="width:${pct}%;background:${col[1]}"></i><span>${esc(b.label)}</span>${(b.stage||b.qty!==1000)?`<small>${b.stage?b.stage+'차':''}${b.stage&&b.qty!==1000?' · ':''}${b.qty!==1000?numFmt(b.qty)+'M':''}</small>`:''}</div>`;
 }
 async function schedulePage(){
   const [d]=await Promise.all([api('/api/schedule').catch(()=>({blocks:[],companyHolidays:[]})),loadWorkOrders()]);
@@ -1077,6 +1077,7 @@ window.schedEditBlock=id=>{
     <label>작업명</label><input name="label" value="${esc(b.label)}" required>
     <label>수량 (M, 한 칸 최대 1,000)</label><input name="qty" type="number" min="0" max="1000" step="10" value="${esc(b.qty)}" required>
     <label>날짜</label><input name="date" type="date" value="${esc(b.date)}">
+    <label>1차·2차</label><select name="stage">${[['','구분 없음'],['1','1차'],['2','2차']].map(([v,t])=>`<option value="${v}" ${String(b.stage||'')===v?'selected':''}>${t}</option>`).join('')}</select>
     <label>호기</label><select name="lane">${[['2','2호기'],['5','5호기'],['3','3호기'],['side','옆에 둔 작업']].map(([v,t])=>`<option value="${v}" ${b.lane===v?'selected':''}>${t}</option>`).join('')}</select>
     <button class="primary" type="submit">저장</button>
     <button class="danger" type="button" onclick="schedDeleteBlock('${esc(id)}')">삭제</button>
@@ -1084,7 +1085,7 @@ window.schedEditBlock=id=>{
 };
 window.schedSubmitBlock=(e,id)=>{
   e.preventDefault(); const f=formData(e.target); const b=schedData.blocks.find(x=>x.id===id); if(!b) return false;
-  b.label=f.label; b.qty=Math.max(0,Math.min(1000,Number(f.qty)||0)); if(f.date) b.date=f.date; b.lane=f.lane;
+  b.label=f.label; b.qty=Math.max(0,Math.min(1000,Number(f.qty)||0)); if(f.date) b.date=f.date; b.lane=f.lane; b.stage=f.stage||'';
   closeModal(); schedSave(); render(); return false;
 };
 window.schedDeleteBlock=id=>{ schedData.blocks=schedData.blocks.filter(x=>x.id!==id); closeModal(); schedSave(); render(); };
@@ -1098,12 +1099,13 @@ window.schedAddBlock=()=>{
     <label>작업명</label><input name="label" required placeholder="예: 40*850">
     <label>수량 (M, 한 칸 최대 1,000)</label><input name="qty" type="number" min="0" max="1000" step="10" value="1000" required>
     <label>날짜</label><input name="date" type="date" value="${today()}">
+    <label>1차·2차</label><select name="stage"><option value="">구분 없음</option><option value="1">1차</option><option value="2">2차</option></select>
     <label>호기</label><select name="lane"><option value="2">2호기</option><option value="5">5호기</option><option value="3">3호기</option><option value="side">옆에 둔 작업</option></select>
     <button class="primary" type="submit">추가</button><button type="button" onclick="closeModal()">취소</button></form>`);
 };
 window.schedSubmitNew=e=>{
   e.preventDefault(); const f=formData(e.target);
-  schedData.blocks.push({id:'b'+Date.now(),date:f.date||today(),lane:f.lane,label:f.label,qty:Math.max(0,Math.min(1000,Number(f.qty)||0)),wo:''});
+  schedData.blocks.push({id:'b'+Date.now(),date:f.date||today(),lane:f.lane,label:f.label,qty:Math.max(0,Math.min(1000,Number(f.qty)||0)),wo:'',stage:f.stage||''});
   closeModal(); schedSave(); render(); return false;
 };
 
