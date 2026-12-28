@@ -1060,8 +1060,9 @@ window.schedDrop=(e,date,lane)=>{
     const remain=Math.max(0,(Number(String(o['계획수량']||'').replace(/,/g,''))||0)-(Number(o['생산수량'])||0));
     if(remain<=0) return;
     let left=remain, n=0;
+    const stages=String(o['제품']||'').includes('ALGCPE')?['1','2']:[''];
     while(left>0){ const q=Math.min(1000,left);
-      schedData.blocks.push({id:'b'+Date.now()+'-'+(n++),date:date||today(),lane,label:String(o['규격']||'').trim(),qty:q,wo:o['번호']});
+      for(const st of stages) schedData.blocks.push({id:'b'+Date.now()+'-'+(n++),date:date||today(),lane,label:String(o['규격']||'').trim(),qty:q,wo:o['번호'],stage:st});
       left-=q; }
   }else return;
   schedSave(); render();
