@@ -716,8 +716,10 @@ window.openProdForm=(m,row,copy,preset)=>{
   openModal(`<h3>${M[m].name} 작업일보 ${edit?'수정':'입력'}</h3><form id="f" onsubmit="return submitProd(event,'${m}',${edit?row:'null'})">
   ${woSelectHtml(r['작업지시번호'],'prod')}
   <div class="wo-ref" id="wo-ref"></div>
+  <div id="co-prod" style="display:none">
   ${woSelectHtml(r['같이생산작업번호'],'prod','같이생산작업번호','wo-select2','같이 생산 작업번호 (합폭일 때만)')}
   ${dl('같이생산규격', L['제품규격']||[], '같이 생산 규격', r['같이생산규격'])}
+  </div>
   <label>날짜</label><input type="date" name="날짜" value="${esc((r['날짜']||today()).slice(0,10))}" required>
   ${dl('거래처', L['거래처']||[], '거래처', r['거래처'])}${dl('품목', L['품목']||[], '품목', r['품목'])}${dl('규격', L['제품규격']||[], '제품 규격', r['규격'])}
   
@@ -761,6 +763,15 @@ window.openProdForm=(m,row,copy,preset)=>{
     applyRecipe(); refreshStockLines(form);
   });
   const woSel2=form.querySelector('#wo-select2');
+  const toggleCoProd=()=>{
+    const o=woSel&&workOrders.find(x=>x['번호']===woSel.value);
+    const cust=(o&&o['거래처'])||form.querySelector('[name="거래처"]').value.trim();
+    const el=form.querySelector('#co-prod');
+    if(el) el.style.display=cust==='유니온콤'?'':'none';
+  };
+  if(woSel) woSel.addEventListener('change',toggleCoProd);
+  form.querySelector('[name="거래처"]').addEventListener('change',toggleCoProd);
+  toggleCoProd();
   if(woSel2) woSel2.addEventListener('change',()=>{
     const o=workOrders.find(x=>x['번호']===woSel2.value);
     if(o) form.querySelector('[name="같이생산규격"]').value=o['규격'];
@@ -771,6 +782,7 @@ window.openProdForm=(m,row,copy,preset)=>{
   refreshStockLines(form);
 };
 window.submitProd=async(e,m,row)=>{ e.preventDefault(); const b={machine:m, ...formData(e.target)};
+  if(b['거래처']!=='유니온콤'){ b['같이생산작업번호']=''; b['같이생산규격']=''; }
   const stage=m==='3'?'':((String(b['품목']||'').includes('(1차)')||/1차$/.test(String(b['품목']||'')))?'1차':String(b['품목']||'').includes('ALGCPE')?'2차':''); delete b['공정'];
   if(stage==='1차'){ if(!b['품목'].includes('(1차)')&&!/1차$/.test(b['품목'])) b['품목']+='(1차)'; if(b['알루미늄거래처']==='1차') b['알루미늄거래처']=''; }
   else if(stage==='2차'){ b['품목']=b['품목'].replace(/\(1차\)$/,''); b['알루미늄거래처']='1차'; b['알루미늄규격']=''; b['유리섬유규격']=''; }
