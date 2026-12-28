@@ -462,7 +462,7 @@ thead th{text-align:center}
 /* 생산 스케줄 */
 .sched-wrap{display:flex;gap:16px;align-items:flex-start}
 .sched-main{flex:1;min-width:0;padding:0;overflow:hidden}
-.sched-side{width:240px;flex-shrink:0}
+.sched-side{width:240px;flex-shrink:0;position:sticky;top:16px;align-self:flex-start;max-height:calc(100vh - 32px);overflow-y:auto}
 .sched-side h3{margin:0 0 10px;font-size:15px}
 .sched-row{display:grid;grid-template-columns:84px 0.8fr 1.4fr 1.4fr 1.4fr;border-bottom:1px solid var(--border);min-height:56px}
 .sched-head{min-height:0;background:#f9fafb;font-weight:700}
