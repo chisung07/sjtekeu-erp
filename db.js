@@ -521,6 +521,39 @@ async function handleDbApi(req, res) {
       }
       return send(200, { ok: true, from, to, deleted });
     }
+    if (p === '/api/admin/rename-customer' && method === 'POST') {
+      const from = String(b.from || '').trim(), to = String(b.to || '').trim();
+      if (!from || !to || from === to) return send(400, { ok: false, error: '거래처명이 올바르지 않습니다.' });
+      await autoBackup();
+      const walk = (v, key) => {
+        if (typeof v === 'string') return (v === from && (key === null || String(key).includes('거래처'))) ? to : v;
+        if (Array.isArray(v)) return v.map(x => walk(x, null));
+        if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = walk(x, k); return o; }
+        return v;
+      };
+      const changed = {};
+      for (const table of RECORD_TABLES) {
+        const r = await q(`SELECT id, data FROM ${table} WHERE deleted_at IS NULL`);
+        let n = 0;
+        for (const row of r.rows) {
+          const next = walk(row.data, '');
+          if (JSON.stringify(next) !== JSON.stringify(row.data)) {
+            await q(`UPDATE ${table} SET data=$2, version=version+1, updated_at=now() WHERE id=$1`, [row.id, JSON.stringify(next)]);
+            n++;
+          }
+        }
+        if (n) changed[table] = n;
+      }
+      const ss = await q('SELECT key, value FROM sync_state');
+      for (const row of ss.rows) {
+        const next = walk(row.value, '');
+        if (JSON.stringify(next) !== JSON.stringify(row.value)) {
+          await setState(row.key, next);
+          changed['sync_state:' + row.key] = 1;
+        }
+      }
+      return send(200, { ok: true, from, to, changed });
+    }
     if (p === '/api/lists' && method === 'GET') {
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
