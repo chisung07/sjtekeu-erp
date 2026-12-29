@@ -554,6 +554,21 @@ async function handleDbApi(req, res) {
       }
       return send(200, { ok: true, from, to, changed });
     }
+    if (p === '/api/admin/fix-orphan-pair' && method === 'POST') {
+      const machine = String(b.machine || ''), prodDate = String(b.prodDate || ''), workDate = String(b.workDate || ''), spec = String(b.spec || '');
+      if (!['2','5','3'].includes(machine) || !prodDate || !workDate || !spec) return send(400, { ok: false, error: '짝 맞추기 정보가 올바르지 않습니다.' });
+      await autoBackup();
+      const prods = await listRecords('prod' + machine);
+      const works = await listRecords('work' + machine);
+      const linked = new Set(works.map(r => r.data._prodId).filter(Boolean));
+      const prod = prods.find(r => !linked.has(r.id) && String(r.data['날짜'] || '').startsWith(prodDate) && r.data['규격'] === spec);
+      const prodIds = new Set(prods.map(r => r.id));
+      const work = works.find(r => (!r.data._prodId || !prodIds.has(r.data._prodId)) && String(r.data['날짜'] || '').startsWith(workDate) && r.data['규격'] === spec);
+      if (!prod || !work) return send(404, { ok: false, error: '짝 없는 행을 찾지 못했습니다.', prod: !!prod, work: !!work });
+      await updateRecord(prod, { ...prod.data, 날짜: workDate });
+      await updateRecord(work, { ...work.data, _prodId: prod.id });
+      return send(200, { ok: true, prodId: prod.id, workId: work.id, date: workDate });
+    }
     if (p === '/api/lists' && method === 'GET') {
       const doc = await getDoc('master_lists', 'lists', 'lists');
       const lists = doc ? { ...doc.data.lists } : Object.fromEntries(LIST_NAMES.map(n => [n, []])); if (!lists['설비']) lists['설비'] = ['2호기','3호기','5호기']; return send(200, { ok: true, source: 'db', lists });
