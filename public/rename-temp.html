@@ -1,1 +1,0 @@
-<!doctype html><meta charset=utf-8><title>rename-temp</title><button id=b>RUN</button><pre id=o></pre><script>b.onclick=async()=>{b.disabled=true;const r=await fetch('/api/admin/rename-customer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:'신광',to:'신광핫멜트'})});o.textContent=r.status+' '+(await r.text());};</script>
