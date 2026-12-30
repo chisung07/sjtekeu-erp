@@ -458,5 +458,6 @@ body.dark .seg,body.dark .tabs{background:#252d3a}body.dark .seg button,body.dar
 .dash-grid3,.dash-grid2>*{min-width:0}
 .dash-card{min-width:0;overflow:hidden}
 .dash-table{table-layout:fixed}
+.dash-table th,.dash-table td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .warn{height:auto;align-self:start}
 
