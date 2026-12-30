@@ -3,6 +3,15 @@
    라지성적서는 출고 전 작업지시를 기준으로 표시한다. */
 const $=s=>document.querySelector(s);
 let me=null, lists={}, recipes=[], syncInfo=null, syncing=false, state={page:'dashboard', machine:'2', tab:'prod', mobileMenuOpen:false, masterTab:'categories', month:'', woNew:false};
+// 새로고침해도 보던 페이지가 그대로 나오도록 현재 페이지를 주소 해시에 남긴다.
+function pageHash(){ if(['2','5','3'].includes(state.page)) return '#'+state.page+(state.tab==='work'?'/work':''); if(state.page==='master') return '#master'+(state.masterTab==='lists'?'/lists':''); return '#'+state.page; }
+function syncHash(push){ const h=pageHash(); if(location.hash!==h){ if(push) history.pushState(null,'',h); else history.replaceState(null,'',h); } }
+function applyHash(){ const parts=location.hash.replace(/^#\/?/,'').split('/'); const p=parts[0];
+  if(['2','5','3'].includes(p)){ state.page=p; state.machine=p; state.tab=parts[1]==='work'?'work':'prod'; return true; }
+  if(['dashboard','wo','in','out','inv','insp','raji','ncr'].includes(p)){ state.page=p; return true; }
+  if(p==='master'){ state.page='master'; state.masterTab=parts[1]==='lists'?'lists':'categories'; return true; }
+  return false; }
+window.addEventListener('hashchange',()=>{ if(me&&me.loggedIn&&applyHash()) render(); });
 const M={ '2':{name:'2호기', work:['알루미늄','유리섬유','리와인더']}, '5':{name:'5호기', work:['알루미늄','유리섬유','리와인더','프레스','히터온도','보조온도']}, '3':{name:'3호기', work:['알루미늄','리와인더','리와인더스피드','온도1','온도2']} };
 const apiCache=new Map(); const API_TTL=120000;
 // 저장 후에는 관련 목록 캐시만 지운다 (전부 지우면 메뉴 이동·목록 재조회가 전부 시트 왕복이 된다)
@@ -250,6 +259,7 @@ async function init(){
     api('/api/categories?ts='+Date.now()).catch(()=>null),
     api('/api/workorders').catch(()=>({rows:[]})),
     api('/api/inventory').catch(()=>({items:[]}))]);
+  applyHash(); syncHash(false);
   syncInfo=me.sync||null;
   lists=l.lists||{}; if(l.warning) alert(l.warning);
   recipes=rec.rows||[]; if(cat) categories=cat; workOrders=wo.rows||[]; invItems=inv.items||[];
@@ -369,6 +379,7 @@ async function checkWoNew(){ if(!me||!me.loggedIn) return;
   }catch(e){} }
 function go(p){ state.mobileMenuOpen=false; if(p==='master'){ state.page='master'; } else if(p==='master-categories'||p==='master-lists'){ state.page='master'; state.masterTab=p==='master-lists'?'lists':'categories'; } else state.page=p; if(['2','5','3'].includes(p)){ state.machine=p; state.tab='prod'; }
   if(p==='wo'){ if(state.woNew) invalidateApiCache('/api/workorders'); markWoRead(); } else checkWoNew();
+  syncHash(true);
   render(); }
 window.go=go;
 async function render(keep){
@@ -478,7 +489,7 @@ async function machinePage(){
   ${d.rows.slice(0,100).map(curList.rowHtml).join('')}</tbody></table>
   <p>${state.month?state.month+' 기록을 표시합니다.':'최근 100건만 표시합니다. 검색하면 전체 기록에서 찾습니다.'}</p></div>`;
 }
-window.tabPick=(btn,t)=>{segSlide(btn);state.tab=t;setTimeout(render,300);};
+window.tabPick=(btn,t)=>{segSlide(btn);state.tab=t;syncHash(true);setTimeout(render,300);};
 async function workPage(m){
   const name=M[m].name, d=await api(`/api/workdata?machine=${m}&limit=500${state.month?'&month='+state.month:''}`); sortSetRows(d.rows);
   curRows={}; d.rows.forEach(r=>curRows[r._sheetRow]=r);
@@ -1074,7 +1085,7 @@ window.showMachineSelect=number=>{
   <button onclick="closeModal()">취소</button>`);
 };
 window.startWoProduction=async(m,number)=>{
-  closeModal(); state.page=m; state.machine=m; state.tab='prod'; await render();
+  closeModal(); state.page=m; state.machine=m; state.tab='prod'; syncHash(true); await render();
   const o=workOrders.find(x=>x['번호']===number)||{};
   openProdForm(m,null,false,{작업지시번호:number,거래처:o['거래처'],품목:o['제품'],규격:o['규격'],세분화규격:o['세분화규격']||'',작업지시비고:o['비고']||''});
 };
