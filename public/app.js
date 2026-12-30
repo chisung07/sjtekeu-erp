@@ -500,14 +500,14 @@ async function inventoryPage(){
   const d=await api('/api/inventory'); invItems=d.items;
   const fmt=v=>{ const n=Number(String(v??'').replace(/,/g,'')); return v===''||v==null||!Number.isFinite(n)?'0':n.toLocaleString('ko-KR'); };
   curRows={}; d.items.forEach(x=>curRows[x.category+'|'+x.spec]=x);
-  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}">${x.low?'<span class="badge st-hold">재고 부족</span> ':''}<b>${fmt(x.stock)}M</b></td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
+  curList={rows:d.items, rowHtml:x=>`<tr class="${x.low?'neg-row':''}"><td>${esc(x.category)}</td><td><b>${esc(x.spec)}</b></td><td class="num">${fmt(x.inQty)}</td><td class="num">${fmt(x.bomQty)}</td><td class="num">${fmt(x.adjustQty)}</td><td class="num ${x.low?'neg':''}">${x.low?'<span class="badge st-hold">재고 부족</span> ':''}<b>${fmt(x.stock)}M</b></td><td><input class="inv-note" value="${esc(x.note||'')}" placeholder="비고" onchange="saveInvNote('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></td><td><button onclick="openAdjust('${esc(x.category)}','${esc(x.spec).replace(/'/g,"\\'")}')">조정</button></td></tr>`};
   const filter=state.invFilter||'전체';
   const shown=filter==='전체'?d.items:d.items.filter(x=>x.category===filter);
   return `<div class="dash-head"><h2>재고 ${d.lowCount?`<span class="neg-badge">재고 부족 ${d.lowCount}건</span>`:''}</h2></div>
   <p style="color:#667085">현재고 = 입고량 - BOM 사용량 + 조정값입니다. 수치가 실제와 다르면 조정 버튼으로 맞출 수 있습니다.</p>
   <div class="toolbar"><button class="primary" onclick="openInvAdd()">+ 재고 등록</button><span class="seg"><i class="seg-ind"></i>${['전체','알루미늄','유리섬유','필름'].map(f=>`<button class="${filter===f?'active':''}" onclick="invPick(this,'${f}')">${f}</button>`).join('')}</span>
   <span class="search"><input id="search" placeholder="검색: 예) 612#1015, 40*850" oninput="onInvSearch(this.value)" aria-label="검색"><span id="search-count" style="color:#667085;font-size:14px"></span></span></div>
-  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">BOM 사용량</th><th class="num">조정값</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="tbody">
+  <div class="card table-wrap"><table><thead><tr><th>구분</th><th>규격</th><th class="num">입고량</th><th class="num">BOM 사용량</th><th class="num">조정값</th><th class="num">현재고</th><th>비고</th><th>관리</th></tr></thead><tbody id="tbody">
   ${shown.map(curList.rowHtml).join('')}</tbody></table></div>`;
 }
 window.openInvAdd=()=>{
@@ -532,6 +532,10 @@ window.onInvSearch=q=>{
   curList.filtered=rows;
   const tb=document.getElementById('tbody'); if(tb) tb.innerHTML=rows.map(curList.rowHtml).join('')||'<tr><td>검색 결과가 없습니다.</td></tr>';
   const c=document.getElementById('search-count'); if(c) c.textContent=q?rows.length+'건':'';
+};
+window.saveInvNote=(category,spec,note)=>{
+  const x=invItems.find(i=>i.category===category&&i.spec===spec); if(x) x.note=note;
+  optimisticSave(()=>api('/api/inventory/adjust',{method:'PATCH',body:JSON.stringify({category,spec,note}),keepCache:true}),null,['/api/inventory']);
 };
 window.openAdjust=(category,spec)=>{
   const x=curRows[category+'|'+spec]||{};
