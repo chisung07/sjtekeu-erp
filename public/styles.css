@@ -245,7 +245,7 @@ body.dark .raji-row:hover{background:#173a5e}
 body.dark .raji-row.selected,body.dark .raji-ship.selected{background:var(--card)}
 
 /* 왼쪽 메뉴 시안 아이콘 */
-.sidebar{width:212px;padding:18px 12px;gap:4px;position:sticky;top:0;height:100dvh;overflow-y:auto}
+.sidebar{width:176px;padding:18px 10px;gap:4px;position:sticky;top:0;height:100dvh;overflow-y:auto}
 .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}
 .brand-mark{width:34px;height:34px;border-radius:9px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:.02em;flex:0 0 auto}
 .brand b{color:#fff;font-size:16px;display:block;line-height:1.2}
