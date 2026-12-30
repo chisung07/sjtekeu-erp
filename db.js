@@ -445,22 +445,25 @@ async function bomSumsFromProduction() {
 }
 async function inventoryItems() {
   // 재고 기준값은 0으로 두고 입고에서 BOM 사용량을 빼서 표시한다. 출고는 제품이라 자재 재고에서 빼지 않는다.
-  const [r, adjustments, bom, notes] = await Promise.all([
+  const [r, adjustments, bom, notes, catDoc] = await Promise.all([
     q(`SELECT dataset, data FROM movements WHERE dataset IN ('moveIn','moveOut') AND deleted_at IS NULL`),
     getState('inventoryAdjustments').catch(() => null),
     bomSumsFromProduction(),
-    getState('inventoryNotes').catch(() => null)]);
+    getState('inventoryNotes').catch(() => null),
+    getDoc('categories', 'cat_in', 'cat_in').catch(() => null)]);
+  // 자재 재고에는 입고구분(자재)만 보여준다. 출고 기록의 제품 품목 행은 넣지 않는다.
+  const materialCats = new Set([...(CATEGORY_FALLBACK.in.categories || []), ...((catDoc && catDoc.data.categories) || []), '유리섬유(코팅)', '장섬유']);
   const map = new Map();
   for (const row of r.rows) {
     const category = String(row.data['품목'] || '').trim();
     const spec = String(row.data['규격'] || '').trim();
-    if (!category || !spec) continue;
+    if (!category || !spec || !materialCats.has(category)) continue;
     const key = category + '|' + spec;
     if (!map.has(key)) map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 });
     if(row.dataset==='moveIn') map.get(key).inQty += numVal(row.data['수량']); else if(String(row.data['비고']||'').includes('[자재판매]')) map.get(key).outQty += numVal(row.data['수량']);
   }
   for (const key of Object.keys(adjustments || {})) {
-    if (!map.has(key)) { const [category, spec] = key.split('|'); map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 }); }
+    if (!map.has(key)) { const [category, spec] = key.split('|'); if (materialCats.has(category)) map.set(key, { category, spec, inQty: 0, outQty: 0, baseQty: 0, adjustQty: 0, bomQty: 0 }); }
   }
   return [...map.values()]
     .map(x => { const adjustQty = numVal((adjustments || {})[x.category + '|' + x.spec]); const bomQty = numVal(bom[x.category + '|' + x.spec]); const stock = x.inQty - bomQty - x.outQty + adjustQty; return { ...x, adjustQty, bomQty, stock, note: String((notes || {})[x.category + '|' + x.spec] || ''), negative: stock < 0, low: ['알루미늄','유리섬유','필름'].includes(x.category) && stock < 3000 }; })
