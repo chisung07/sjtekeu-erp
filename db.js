@@ -416,7 +416,10 @@ function stageOf(o, machine) {
 function bomMaterials(machine, o) {
   const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
   const stage = stageOf(o, machine);
-  if (stage !== '2차') { add('알루미늄', o['알루미늄규격']); add('유리섬유', o['유리섬유규격']); }
+  if (stage !== '2차') { add('알루미늄', o['알루미늄규격']);
+    // 장섬유는 유리섬유 규격 칸에 적지만 재고 구분은 장섬유, 규격은 30g*폭이다.
+    const gf = String(o['유리섬유규격'] || '').trim(), lf = gf.match(/^(?:장섬유\s?|30g\*)(\d+)$/);
+    if (lf) add('장섬유', '30g*' + lf[1]); else add('유리섬유', gf); }
   {
     if (machine === '3') { add('필름', o['필름1규격']); add('필름', o['필름2규격']); if (stage !== '2차') add('알루미늄', o['알루미늄2규격']); }
     else add('필름', o['필름규격']);
@@ -555,6 +558,31 @@ async function handleDbApi(req, res) {
           await setState(row.key, next);
           changed['sync_state:' + row.key] = 1;
         }
+      }
+      return send(200, { ok: true, from, to, changed });
+    }
+    if (p === '/api/admin/rename-spec' && method === 'POST') {
+      const from = String(b.from || '').trim(), to = String(b.to || '').trim();
+      if (!from || !to || from === to) return send(400, { ok: false, error: '규격명이 올바르지 않습니다.' });
+      await autoBackup();
+      const walk = (v, key) => {
+        if (typeof v === 'string') return (v === from && (key === null || String(key).includes('규격'))) ? to : v;
+        if (Array.isArray(v)) return v.map(x => walk(x, null));
+        if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = walk(x, k); return o; }
+        return v;
+      };
+      const changed = {};
+      for (const table of ['production_records', 'recipes', 'categories', 'master_lists']) {
+        const r = await q(`SELECT id, data FROM ${table} WHERE deleted_at IS NULL`);
+        let n = 0;
+        for (const row of r.rows) {
+          const next = walk(row.data, '');
+          if (JSON.stringify(next) !== JSON.stringify(row.data)) {
+            await q(`UPDATE ${table} SET data=$2, version=version+1, updated_at=now() WHERE id=$1`, [row.id, JSON.stringify(next)]);
+            n++;
+          }
+        }
+        if (n) changed[table] = n;
       }
       return send(200, { ok: true, from, to, changed });
     }
