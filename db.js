@@ -440,6 +440,8 @@ async function bomSumsFromProduction() {
     const qty = bomQty(numVal(row.data['생산량']));
     if (!qty) continue;
     for (const x of bomMaterials(row.dataset.slice(4), row.data)) {
+      // 장섬유는 2026-12-30 생산분부터 차감한다.
+      if (x.cat === '장섬유' && String(row.data['날짜'] || '').slice(0, 10) < '2026-12-30') continue;
       const k = x.cat + '|' + x.spec;
       sums[k] = (sums[k] || 0) + qty;
     }
