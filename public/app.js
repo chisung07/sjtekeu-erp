@@ -1026,7 +1026,7 @@ async function workOrderPage(){
   await loadWorkOrders();
   const filter=state.woFilter||'전체';
   const rows=filter==='전체'?workOrders:workOrders.filter(o=>o['상태']===filter);
-  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns">${['작업완료','출고완료'].includes(o['상태'])?'':`<button onclick="event.stopPropagation();completeWo(${o._sheetRow},'${o._id||''}')">완료</button>`}<button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button onclick="event.stopPropagation();copyWo(${o._sheetRow})">복사</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}','${o._id||''}')">삭제</button></span></td></tr>`};
+  curList={rows, rowHtml:o=>`<tr class="wo-row" onclick="openMachineSelect('${esc(o['번호'])}')"><td><b>${esc(o['번호'])}</b></td><td>${esc(o['거래처'])}</td><td>${esc(o['제품'])}</td><td class="center">${esc(o['규격'])}${o['세분화규격']?' / '+esc(o['세분화규격']):''}</td><td class="num">${numFmt(o['계획수량'])}</td><td class="num">${numFmt(o['생산수량'])}</td><td>${o['납품일자']?esc(String(o['납품일자']).slice(0,10)):'ASAP'}</td><td>${woBadge(o)}</td><td>${esc(o['비고'])}</td><td><span class="row-btns">${o['상태']==='작업완료'?`<button class="primary" onclick="event.stopPropagation();openWoShip(${o._sheetRow})">출고</button>`:o['상태']==='출고완료'?'':`<button onclick="event.stopPropagation();completeWo(${o._sheetRow},'${o._id||''}')">완료</button>`}<button onclick="event.stopPropagation();openWoForm(${o._sheetRow})">수정</button><button onclick="event.stopPropagation();copyWo(${o._sheetRow})">복사</button><button class="danger" onclick="event.stopPropagation();deleteRow('/api/workorders/${o._sheetRow}','${o._id||''}')">삭제</button></span></td></tr>`};
   return `<h2>작업지시</h2>
   <div class="toolbar"><button class="primary" onclick="openWoForm()">+ 작업지시 입력</button>
   <span class="seg"><i class="seg-ind"></i>${['전체','대기','작업중','작업완료','출고완료'].map(f=>`<button class="${filter===f?'active':''}" onclick="segPick(this,'${f}')">${f}</button>`).join('')}</span>
@@ -1035,6 +1035,15 @@ async function workOrderPage(){
   <div class="card table-wrap"><table><thead><tr><th>작업번호</th><th>거래처</th><th>제품</th><th class="center">규격</th><th class="num">계획 수량</th><th class="num">생산 수량</th><th>납품일자</th><th>상태</th><th>비고</th><th>관리</th></tr></thead>
   <tbody id="tbody">${rows.map(curList.rowHtml).join('')||'<tr><td>작업지시가 없습니다.</td></tr>'}</tbody></table></div>`;
 }
+window.openWoShip=row=>{ const o=workOrders.find(x=>x._sheetRow===row); if(!o) return;
+  openMoveForm('out');
+  const form=document.querySelector('#move-form'); if(!form) return;
+  const woSel=form.querySelector('#wo-select'); if(woSel) woSel.value=o['번호'];
+  form.querySelector('[name="거래처"]').value=o['거래처']||'';
+  const itemInput=form.querySelector('[name="품목"]'); itemInput.value=o['제품']||'';
+  itemInput.dispatchEvent(new Event('change'));
+  form.querySelector('[name="규격"]').value=o['규격']||'';
+  form.querySelector('[name="수량"]').value=o['생산수량']||o['계획수량']||''; };
 window.completeWo=async(row,id)=>{ const o=workOrders.find(x=>x._sheetRow===row); if(o){o['상태']='작업완료';o['수동완료']='Y';syncWoCache();render();} optimisticSave(()=>api('/api/workorders/'+row+'/complete'+(id?('?id='+encodeURIComponent(id)):''),{method:'POST',body:'{}',keepCache:true}),null,['/api/workorders']); };
 window.copyWo=row=>{const o=workOrders.find(x=>x._sheetRow===row);if(!o)return;openWoForm();const f=document.querySelector('.modal form');if(!f)return;f.querySelector('[name="거래처"]').value=o['거래처']||'';f.querySelector('[name="제품"]').value=o['제품']||'';f.querySelector('[name="규격"]').value=o['규격']||'';f.querySelector('[name="세분화규격"]').value=o['세분화규격']||'';f.querySelector('[name="계획수량"]').value=String(o['계획수량']||'').replace(/,/g,'');f.querySelector('[name="납품일자"]').value=String(o['납품일자']||'').slice(0,10);f.querySelector('[name="비고"]').value=o['비고']||'';};
 window.openWoForm=row=>{
