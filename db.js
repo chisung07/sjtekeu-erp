@@ -414,7 +414,12 @@ function stageOf(o, machine) {
   return '2차';
 }
 function bomMaterials(machine, o) {
-  const out = [], add = (cat, spec) => { if (spec && String(spec).trim()) out.push({ cat, spec: String(spec).trim() }); };
+  const out = [], add = (cat, spec) => { if (!spec || !String(spec).trim()) return;
+    let s = String(spec).trim();
+    // 필름 20*1015는 거래처로 나눠 재고를 본다. 작업일보 표기가 달라도 같은 재고 행에서 차감한다.
+    // 라지만 신광핫멜트라 (신광) 표기는 신광핫멜트, 괄호 없는 표기와 (현대)는 현대산업이다.
+    if (cat === '필름' && s.startsWith('20*1015')) s = s.includes('신광') ? '20*1015(신광핫멜트)' : '20*1015(현대산업)';
+    out.push({ cat, spec: s }); };
   const stage = stageOf(o, machine);
   if (stage !== '2차') { add('알루미늄', o['알루미늄규격']);
     // 장섬유는 유리섬유 규격 칸에 적지만 재고 구분은 장섬유, 규격은 30g*폭이다.
@@ -442,6 +447,8 @@ async function bomSumsFromProduction() {
     for (const x of bomMaterials(row.dataset.slice(4), row.data)) {
       // 장섬유는 2026-12-30 생산분부터 차감한다.
       if (x.cat === '장섬유' && String(row.data['날짜'] || '').slice(0, 10) < '2026-12-30') continue;
+      // 필름 20*1015 거래처 구분은 2026-12-31 연말 재고 반영 뒤 생산분부터 차감한다.
+      if (x.cat === '필름' && (x.spec === '20*1015(신광핫멜트)' || x.spec === '20*1015(현대산업)') && String(row.data['날짜'] || '').slice(0, 10) < '2026-12-31') continue;
       const k = x.cat + '|' + x.spec;
       sums[k] = (sums[k] || 0) + qty;
     }
