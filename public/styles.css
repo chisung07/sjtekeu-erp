@@ -454,6 +454,8 @@ body.dark .seg,body.dark .tabs{background:#252d3a}body.dark .seg button,body.dar
 .chip[draggable=true]{cursor:grab}
 .raji-ship{font-size:14px}
 .dash-scroll{max-height:214px;overflow-y:auto}
+.dash-prod-scroll{overflow-x:auto}
+.dash-prod-scroll .dash-table{min-width:440px}
 .dash-scroll .dash-table{margin-top:0}
 .dash-grid3,.dash-grid2>*{min-width:0}
 .dash-card{min-width:0;overflow:hidden}
