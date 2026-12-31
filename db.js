@@ -417,8 +417,9 @@ function bomMaterials(machine, o) {
   const out = [], add = (cat, spec) => { if (!spec || !String(spec).trim()) return;
     let s = String(spec).trim();
     // 필름 20*1015는 거래처로 나눠 재고를 본다. 작업일보 표기가 달라도 같은 재고 행에서 차감한다.
-    // 라지만 신광핫멜트라 (신광) 표기는 신광핫멜트, 괄호 없는 표기와 (현대)는 현대산업이다.
-    if (cat === '필름' && s.startsWith('20*1015')) s = s.includes('신광') ? '20*1015(신광핫멜트)' : '20*1015(현대산업)';
+    // 라지 생산분은 무조건 신광핫멜트 필름이다. 그 외에는 (신광) 표기는 신광핫멜트,
+    // 괄호 없는 표기와 (현대)는 현대산업이다.
+    if (cat === '필름' && s.startsWith('20*1015')) s = (String(o['거래처'] || '').includes('라지') || s.includes('신광')) ? '20*1015(신광핫멜트)' : '20*1015(현대산업)';
     out.push({ cat, spec: s }); };
   const stage = stageOf(o, machine);
   if (stage !== '2차') { add('알루미늄', o['알루미늄규격']);
