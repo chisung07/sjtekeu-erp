@@ -1221,13 +1221,15 @@ async function rajiPage(){
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div></div></div>
+    <div class="raji-sec"><span class="raji-dot"></span>작성 중인 성적서 <span class="raji-note">다 작성되면 보관함으로 넘어갑니다</span></div>
+    <div class="raji-list" id="raji-ing-list">${rajiIngListHtml()}</div>
   </div>
   <div class="tabs"><i class="seg-ind"></i><button class="${rajiStep===1?'active':''}" onclick="rajiTabPick(this,1)">체크리스트</button>
   <button class="${rajiStep===2?'active':''}" onclick="rajiTabPick(this,2)">검사성적서</button></div>
   <div id="raji-editor">${rajiStep===1?rajiStep1Html():rajiStep2Html()}</div>`;
 }
 function rajiListHtml(){
-  let items=rajiItems().filter(i=>!(i.체크&&i.성적));
+  let items=rajiItems().filter(i=>!rajiDone(i.규격,i.체크,i.성적));
   if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
   else items=[...items.filter(i=>i.대기),...items.filter(i=>!i.대기).slice(0,3)];
   if(!items.length) return '<div class="dash-sub">출고 건이 없습니다.</div>';
@@ -1237,6 +1239,18 @@ function rajiListHtml(){
     <span class="badge ${stCls[i.상태]||'st-shipped'}">${esc(i.상태)}</span>
     <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${i.체크?'st-done':'st-ing'}">${i.체크?'작성됨':'미작성'}</span>
     <span class="raji-check-label">성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
+}
+function rajiDone(spec,check,cert){ return String(spec||'').includes('ALPE')?!!cert:!!(check&&cert); }
+function rajiIngListHtml(){
+  let items=rajiItems().filter(i=>!rajiDone(i.규격,i.체크,i.성적));
+  if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
+  if(!items.length) return '<div class="dash-sub" style="padding:12px 16px">작성 중인 성적서가 없습니다.</div>';
+  const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
+  return items.map(i=>`<button class="raji-row raji-ship ${i.key===rajiSelectedKey?'selected':''}" onclick="selectRajiItem('${esc(i.key)}')">
+    <span class="raji-date">${esc(String(i.날짜).slice(0,10))}</span><span class="raji-spec">${esc(String(i.규격).replace('*','×'))}</span><span>${esc(i.작업지시번호||'')}</span><span class="raji-qty">${i.생산량?numFmt(i.생산량)+'M':''}</span>
+    <span class="badge ${stCls[i.상태]||'st-shipped'}">${esc(i.상태)}</span>
+    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${i.체크?'st-done':'st-ing'}">${i.체크?'작성됨':'미작성'}</span>
+    <span class="raji-check-label">검사성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
 }
 function rajiSavedListHtml(){
   let records=[...(rajiData.records||[])].map(rajiRecordView).sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
@@ -1252,7 +1266,7 @@ function rajiSavedListHtml(){
 }
 async function rajiArchivePage(){
   rajiData=await api('/api/raji?ts='+Date.now());
-  let records=[...(rajiData.records||[])].map(rajiRecordView).filter(r=>r['체크리스트작성']&&r['성적서작성'])
+  let records=[...(rajiData.records||[])].map(rajiRecordView).filter(r=>rajiDone(r['규격'],r['체크리스트작성'],r['성적서작성']))
     .sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
   if(rajiMonth) records=records.filter(r=>String(r['출고일']).slice(0,7)===rajiMonth);
   const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
@@ -1264,7 +1278,7 @@ async function rajiArchivePage(){
     :'<div class="dash-sub" style="padding:12px 16px">보관된 성적서가 없습니다.</div>';
   return `<div class="card raji-panel">
     <div class="raji-head"><h2>성적서 보관함</h2><span class="raji-month-wrap"><label>출고월</label><input type="month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}</span></div>
-    <div class="dash-sub" style="margin:4px 0 10px">체크리스트와 검사성적서가 모두 작성된 건입니다. 누르면 라지성적서 화면에서 열립니다.</div>
+    <div class="dash-sub" style="margin:4px 0 10px">ALGCPE는 체크리스트·검사성적서, ALPE는 검사성적서가 작성된 건입니다. 누르면 라지성적서 화면에서 열립니다.</div>
     <div class="raji-list">${rows}</div>
   </div>`;
 }
