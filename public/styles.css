@@ -464,3 +464,5 @@ body.dark .seg,body.dark .tabs{background:#252d3a}body.dark .seg button,body.dar
 
 
 .raji-top .raji-box .raji-row .badge{white-space:nowrap;text-align:center;justify-self:start}.raji-top .raji-box .raji-row .raji-qty{text-align:right}
+
+.raji-ship{gap:10px;padding:10px 12px}.raji-ship .raji-spec{width:auto;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.raji-ship .badge,.raji-ship .raji-checks{flex:none;white-space:nowrap}
