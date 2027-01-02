@@ -1299,8 +1299,8 @@ window.selectRajiOrder=i=>{ const o=rajiOpenOrders()[i]; if(!o) return; if(rajiS
   d.규격=(o['제품']+' '+o['규격']).trim(); d.작업지시번호=o['번호']||''; d.생산량=o['생산수량']||''; d.상태=o['상태']==='작업완료'?'생산완료':'생산중';
   const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===d.작업지시번호);
   let stored=storedRajiDraft(rajiSelectedKey,d.작업지시번호,d.규격,d.출고일); if(rec&&hasRajiContent(rec)&&(!stored||!stored.draft.id||stored.draft.id===rec.id)) stored=null;
-  if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=stored.step||2; }
-  else { rajiDraft=rec?JSON.parse(JSON.stringify(rajiRecordView(rec))):d; rajiSaved=!!rec; rajiStep=2; }
+  if(stored){ rajiDraft=stored.draft; rajiSaved=false; rajiStep=String(d.규격).includes('ALPE')?2:1; }
+  else { rajiDraft=rec?JSON.parse(JSON.stringify(rajiRecordView(rec))):d; rajiSaved=!!rec; rajiStep=String(d.규격).includes('ALPE')?2:1; }
   persistRajiDraft(); render(); };
 window.newRaji=()=>{ rajiSelectedKey=''; rajiDraft=newRajiDraft(); rajiSaved=false; rajiStep=1; persistRajiDraft(); render(); };
 let rajiAutosaveTimer=null;
