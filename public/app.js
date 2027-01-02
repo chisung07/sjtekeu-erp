@@ -8,7 +8,7 @@ function pageHash(){ if(['2','5','3'].includes(state.page)) return '#'+state.pag
 function syncHash(push){ const h=pageHash(); if(location.hash!==h){ if(push) history.pushState(null,'',h); else history.replaceState(null,'',h); } }
 function applyHash(){ const parts=location.hash.replace(/^#\/?/,'').split('/'); const p=parts[0];
   if(['2','5','3'].includes(p)){ state.page=p; state.machine=p; state.tab=parts[1]==='work'?'work':'prod'; return true; }
-  if(['dashboard','wo','in','out','inv','insp','raji','ncr'].includes(p)){ state.page=p; return true; }
+  if(['dashboard','wo','in','out','inv','insp','raji','raji-archive','ncr'].includes(p)){ state.page=p; return true; }
   if(p==='master'){ state.page='master'; state.masterTab=parts[1]==='lists'?'lists':'categories'; return true; }
   return false; }
 window.addEventListener('hashchange',()=>{ if(me&&me.loggedIn&&applyHash()) render(); });
@@ -283,7 +283,7 @@ book:'<path d="M5 4a2 2 0 0 1 2-2h13v18H7a2 2 0 0 0-2 2V4Z"/><path d="M5 20a2 2 
 };
 function sideIcon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${SIDE_ICONS[name]||''}</svg>`;}
 function menu(){
-  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['ncr','wrench','부적합품 관리'],['sec','설정'],['master','book','기준정보']];
+  const items=[['dashboard','grid','현황판'],['sec','작업계획'],['wo','clip','작업지시'],['sec','작업일보'],['2','machine','2호기'],['5','machine','5호기'],['3','machine','3호기'],['sec','자재'],['in','in','입고'],['out','out','출고'],['inv','box','재고'],['sec','관리'],['insp','wrench','설비점검'],['sec','품질관리'],['raji','clip','라지성적서'],['raji-archive','book','성적서 보관함'],['ncr','wrench','부적합품 관리'],['sec','설정'],['master','book','기준정보']];
   const low=invItems.filter(x=>x.low).length;
   const wait=(typeof workOrders!=='undefined'?workOrders:[]).filter(o=>(o['상태']||'대기')==='대기').length;
   return `<aside class="sidebar${state.mobileMenuOpen?' mobile-open':''}"><div class="brand"><div class="brand-mark">SJ</div><div><b>SJ테크 ERP</b><span>직원 전용</span></div><button class="mobile-menu-btn" onclick="toggleMobileMenu()" aria-expanded="${state.mobileMenuOpen?'true':'false'}" aria-label="메뉴 열기 닫기"><span class="mobile-menu-icon"><i></i><i></i><i></i></span>${state.mobileMenuOpen?'닫기':'메뉴'}</button></div>
@@ -396,6 +396,7 @@ async function render(keep){
     else if(state.page==='insp'){ html=await inspectionPage(); }
     else if(state.page==='wo'){ html=await workOrderPage(); }
     else if(state.page==='raji'){ html=await rajiPage(); }
+    else if(state.page==='raji-archive'){ html=await rajiArchivePage(); }
     else if(state.page==='ncr'){ html=await ncrPage(); }
     else if(state.page==='master'){ html=masterPage(); }
   }catch(e){ html=`<div class="warn">불러오지 못했습니다: ${esc(e.message)}</div>`; }
@@ -1220,15 +1221,13 @@ async function rajiPage(){
       <span class="raji-month-wrap"><label>출고월</label><input type="month" id="raji-month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}
       <button onclick="newRaji()">+ 새 건</button></span></div>
     <div class="raji-list" id="raji-list">${rajiListHtml()}</div></div></div>
-    <div class="raji-sec"><span class="raji-dot"></span>작성된 성적서 <span class="raji-note">최근 한 달 · 출고월로 검색</span></div>
-    <div class="raji-list" id="raji-saved-list">${rajiSavedListHtml()}</div>
   </div>
   <div class="tabs"><i class="seg-ind"></i><button class="${rajiStep===1?'active':''}" onclick="rajiTabPick(this,1)">체크리스트</button>
   <button class="${rajiStep===2?'active':''}" onclick="rajiTabPick(this,2)">검사성적서</button></div>
   <div id="raji-editor">${rajiStep===1?rajiStep1Html():rajiStep2Html()}</div>`;
 }
 function rajiListHtml(){
-  let items=rajiItems();
+  let items=rajiItems().filter(i=>!(i.체크&&i.성적));
   if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
   else items=[...items.filter(i=>i.대기),...items.filter(i=>!i.대기).slice(0,3)];
   if(!items.length) return '<div class="dash-sub">출고 건이 없습니다.</div>';
@@ -1251,6 +1250,26 @@ function rajiSavedListHtml(){
     <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${r['체크리스트작성']?'st-done':'st-ing'}">${r['체크리스트작성']?'작성됨':'미작성'}</span>
     <span class="raji-check-label">검사성적서</span><span class="badge ${r['성적서작성']?'st-done':'st-ing'}">${r['성적서작성']?'작성됨':'미작성'}</span></span></button>`).join('');
 }
+async function rajiArchivePage(){
+  rajiData=await api('/api/raji?ts='+Date.now());
+  let records=[...(rajiData.records||[])].map(rajiRecordView).filter(r=>r['체크리스트작성']&&r['성적서작성'])
+    .sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
+  if(rajiMonth) records=records.filter(r=>String(r['출고일']).slice(0,7)===rajiMonth);
+  const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
+  const rows=records.length?records.map(r=>`<button class="raji-row raji-ship" onclick="openArchivedRaji('${esc(r.id)}')">
+    <span class="raji-date">${esc(String(r['출고일']).slice(0,10))}</span><span class="raji-spec">${esc(String(r['규격']).replace('*','×'))}</span><span>${esc(r['작업지시번호']||'')}</span><span class="raji-qty">${r['생산량']?numFmt(r['생산량'])+'M':''}</span>
+    <span class="badge ${stCls[r['상태']]||'st-shipped'}">${esc(r['상태']||'')}</span>
+    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge st-done">작성됨</span>
+    <span class="raji-check-label">검사성적서</span><span class="badge st-done">작성됨</span></span></button>`).join('')
+    :'<div class="dash-sub" style="padding:12px 16px">보관된 성적서가 없습니다.</div>';
+  return `<div class="card raji-panel">
+    <div class="raji-head"><h2>성적서 보관함</h2><span class="raji-month-wrap"><label>출고월</label><input type="month" value="${rajiMonth}" onchange="rajiMonth=this.value;render()"> ${rajiMonth?'<button onclick="rajiMonth=\'\';render()">월 지우기</button>':''}</span></div>
+    <div class="dash-sub" style="margin:4px 0 10px">체크리스트와 검사성적서가 모두 작성된 건입니다. 누르면 라지성적서 화면에서 열립니다.</div>
+    <div class="raji-list">${rows}</div>
+  </div>`;
+}
+window.openArchivedRaji=id=>{ const r=(rajiData.records||[]).find(x=>String(x.id)===String(id)); if(!r) return;
+  rajiDraft=JSON.parse(JSON.stringify(rajiRecordView(r))); rajiSaved=true; rajiSelectedKey='rec:'+r.id; rajiStep=1; persistRajiDraft(); go('raji'); };
 function newRajiDraft(){ return {id:'', 출고일:today(), 규격:'612#ALGCPE 40*850', 작업지시번호:'', 상태:'생산완료', 생산량:'', lotRanges:[], defects:[], measures:{al:['','','','',''],gc:['','','','',''],weight:['','','','','']}}; }
 function draftFromItem(i){
   if(i.record) return JSON.parse(JSON.stringify(rajiRecordView(i.record)));
