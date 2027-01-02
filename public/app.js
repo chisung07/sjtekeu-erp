@@ -1116,7 +1116,7 @@ function woSelectHtml(current, mode, name='작업지시번호', id='wo-select', 
   let opts=workOrders.filter(o=>mode==='out' ? o['상태']!=='출고완료' : !['작업완료','출고완료','보류'].includes(o['상태']));
   if(mode==='out') opts.sort((a,b)=>(b['상태']==='작업완료')-(a['상태']==='작업완료'));
   if(current && !opts.find(o=>o['번호']===current)){ const cur=workOrders.find(o=>o['번호']===current); if(cur) opts=[cur,...opts]; }
-  return `<label>${label}</label><select name="${name}" id="${id}"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))})</option>`).join('')}</select>`;
+  return `<label>${label}</label><select name="${name}" id="${id}"><option value="">선택 안 함</option>${opts.map(o=>`<option value="${esc(o['번호'])}" ${o['번호']===current?'selected':''}>${esc(o['번호'])} · ${esc(o['거래처'])} ${esc(o['제품'])} ${esc(o['규격'])} (${esc(woStatusLabel(o))}) · 납기 ${esc(String(o['납품일자']||'').slice(0,10)||'ASAP')}</option>`).join('')}</select>`;
 }
 // 입력 팝업 자재 재고 표시 (3,000M 미만 재고 부족)
 function stockLine(cat,spec){
