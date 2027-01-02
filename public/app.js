@@ -1242,15 +1242,15 @@ function rajiListHtml(){
 }
 function rajiDone(spec,check,cert){ return String(spec||'').includes('ALPE')?!!cert:!!(check&&cert); }
 function rajiIngListHtml(){
-  let items=rajiItems().filter(i=>i.record&&!rajiDone(i.규격,i.체크,i.성적));
-  if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
-  if(!items.length) return '<div class="dash-sub" style="padding:12px 16px">작성 중인 성적서가 없습니다.</div>';
-  const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
-  return items.map(i=>`<button class="raji-row raji-ship ${i.key===rajiSelectedKey?'selected':''}" onclick="selectRajiItem('${esc(i.key)}')">
-    <span class="raji-date">${esc(String(i.날짜).slice(0,10))}</span><span class="raji-spec">${esc(String(i.규격).replace('*','×'))}</span><span>${esc(i.작업지시번호||'')}</span><span class="raji-qty">${i.생산량?numFmt(i.생산량)+'M':''}</span>
-    <span class="badge ${stCls[i.상태]||'st-shipped'}">${esc(i.상태)}</span>
-    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${i.체크?'st-done':'st-ing'}">${i.체크?'작성됨':'미작성'}</span>
-    <span class="raji-check-label">검사성적서</span><span class="badge ${i.성적?'st-done':'st-ing'}">${i.성적?'작성됨':'미작성'}</span></span></button>`).join('');
+  const orders=rajiOpenOrders().filter(o=>['작업중','작업완료'].includes(o['상태']));
+  if(!orders.length) return '<div class="dash-sub" style="padding:12px 16px">작성 중인 성적서가 없습니다.</div>';
+  return orders.map(o=>{ const i=rajiOpenOrders().indexOf(o);
+    const rec=(rajiData.records||[]).find(x=>x['작업지시번호']===o['번호']);
+    return `<button class="raji-row raji-ship ${rajiSelectedKey==='open:'+o['번호']?'selected':''}" onclick="selectRajiOrder(${i})">
+    <span class="raji-date">납품일자 ${esc(String(o['납품일자']||'').slice(0,10)||'ASAP')}</span><span class="raji-spec">${esc(o['제품'])} ${esc(String(o['규격']).replace('*','×'))}</span><span>${esc(o['번호']||'')}</span><span class="raji-qty">${numFmt(o['생산수량']||0)}/${numFmt(o['계획수량']||0)}M</span>
+    <span class="badge ${o['상태']==='작업완료'?'st-done':'st-working'}">${esc(woStatusLabel(o))}</span>
+    <span class="raji-checks"><span class="raji-check-label">체크리스트</span><span class="badge ${rec&&rec['체크리스트작성']?'st-done':'st-ing'}">${rec&&rec['체크리스트작성']?'작성됨':'미작성'}</span>
+    <span class="raji-check-label">검사성적서</span><span class="badge ${rec&&rec['성적서작성']?'st-done':'st-ing'}">${rec&&rec['성적서작성']?'작성됨':'미작성'}</span></span></button>`; }).join('');
 }
 function rajiSavedListHtml(){
   let records=[...(rajiData.records||[])].map(rajiRecordView).sort((a,b)=>String(b['출고일']||'').localeCompare(String(a['출고일']||''))||String(b.id||'').localeCompare(String(a.id||'')));
