@@ -1242,7 +1242,7 @@ function rajiListHtml(){
 }
 function rajiDone(spec,check,cert){ return String(spec||'').includes('ALPE')?!!cert:!!(check&&cert); }
 function rajiIngListHtml(){
-  let items=rajiItems().filter(i=>!rajiDone(i.규격,i.체크,i.성적));
+  let items=rajiItems().filter(i=>i.record&&!rajiDone(i.규격,i.체크,i.성적));
   if(rajiMonth) items=items.filter(i=>String(i.날짜).slice(0,7)===rajiMonth);
   if(!items.length) return '<div class="dash-sub" style="padding:12px 16px">작성 중인 성적서가 없습니다.</div>';
   const stCls={'생산중':'st-ing','생산완료':'st-ing','출고완료':'st-done'};
