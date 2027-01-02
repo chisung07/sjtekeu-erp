@@ -467,5 +467,7 @@ body.dark .seg,body.dark .tabs{background:#252d3a}body.dark .seg button,body.dar
 
 .raji-ship{gap:10px;padding:10px 12px}.raji-ship .raji-spec{width:auto;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.raji-ship .badge,.raji-ship .raji-checks{flex:none;white-space:nowrap}
 
-#raji-ing-list .raji-row{display:grid;grid-template-columns:165px 165px 115px 95px 96px 1fr;gap:20px;align-items:center}
+#raji-ing-list .raji-row{display:grid;grid-template-columns:175px 155px 115px 95px 96px 1fr;gap:20px;align-items:center}
 #raji-ing-list .raji-qty{text-align:right}#raji-ing-list .badge{white-space:nowrap;justify-self:start}
+
+#raji-ing-list .raji-date{white-space:nowrap}
